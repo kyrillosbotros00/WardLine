@@ -336,9 +336,9 @@ The errors are `Refused`, with a `message` for the person, and `NotFound`.
 | Let a request fail, then send it again | The agents are asked for the ticket again, for the same message id |
 | Miss the changes of three messages, then ask for `changes` | The three messages at once, as they are now, in the order they were written |
 
-- [ ] Write the tests and see them fail
-- [ ] Build the two tables and `Chats`
-- [ ] See the tests pass, then commit "feat: chat engine"
+- [x] Write the tests and see them fail
+- [x] Build the two tables and `Chats`
+- [x] See the tests pass, then commit "feat: chat engine"
 
 ## Task 5: Sign-up, sign-in, product screens and About
 
