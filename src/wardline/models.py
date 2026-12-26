@@ -1,9 +1,11 @@
 """SQLite tables and session setup."""
 
+from datetime import UTC, datetime
 from pathlib import Path
+from secrets import token_hex
 from stat import S_IWOTH
 
-from sqlalchemy import URL, create_engine
+from sqlalchemy import JSON, URL, ForeignKey, Index, UniqueConstraint, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -52,3 +54,39 @@ class Person(Base):
     branch: Mapped[str]
     product: Mapped[str]
     version: Mapped[str | None]
+
+
+class Chat(Base):
+    """One person's conversation, closed by a ticket."""
+
+    __tablename__ = "chat"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: token_hex(16))
+    person_id: Mapped[int] = mapped_column(ForeignKey("person.id"), index=True)
+    started: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    ticket: Mapped[str | None]
+
+
+class Message(Base):
+    """One turn or reply, ordered by number and updated in change order."""
+
+    __tablename__ = "message"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: token_hex(16))
+    chat_id: Mapped[str] = mapped_column(ForeignKey("chat.id"))
+    number: Mapped[int]
+    kind: Mapped[str]
+    text: Mapped[str]
+    sources: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    screenshot: Mapped[bool] = mapped_column(default=False)
+    about: Mapped[str | None] = mapped_column(ForeignKey("message.id"))
+    state: Mapped[str | None] = mapped_column()
+    seconds: Mapped[int | None]
+    rating: Mapped[str | None]
+    created: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    change: Mapped[int] = mapped_column(unique=True)
+
+    __table_args__ = (
+        UniqueConstraint("chat_id", "number"),
+        Index("one_waiting", chat_id, unique=True, sqlite_where=state == "waiting"),
+    )
