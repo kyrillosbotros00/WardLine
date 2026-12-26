@@ -230,6 +230,19 @@ class Chats:
             task.exception()
 
     async def _deliver(self, person_id, row, screenshot):
+        """Recover in a fresh transaction if the call or its write fails."""
+        mid = row.id
+        try:
+            await self._attempt(person_id, row, screenshot)
+        except (Exception, asyncio.CancelledError) as error:
+            with self._write() as db:
+                pending = db.get(Message, mid)
+                pending.state, pending.seconds = "unreachable", None
+                _changed(db, pending)
+            if isinstance(error, asyncio.CancelledError):
+                raise
+
+    async def _attempt(self, person_id, row, screenshot):
         """Call support outside the transaction and save one complete outcome."""
         reply = None
         state, seconds = "answered", None
@@ -246,8 +259,6 @@ class Chats:
                 )
         except NotSent as error:
             state, seconds = error.reason, error.seconds
-        except Exception:  # noqa: BLE001 - never expose agents exceptions to logs
-            state = "unreachable"
 
         with self._write() as db:
             row.state, row.seconds = state, seconds
@@ -285,7 +296,7 @@ class Chats:
                 except Exception:  # noqa: BLE001 - never expose agents exceptions to logs
                     raise Refused("Not saved. Try again in a moment.") from None
             with self._write() as db:
-                answer = _message(db, person_id, answer_id)
+                # The agents accepted this choice even if a ticket arrived meanwhile.
                 answer.rating = rating
                 _changed(db, answer)
 

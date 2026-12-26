@@ -4,7 +4,7 @@ WardLine is a live chat demo for simulated PACS, RIS and ERP screens. It connect
 
 Run the tests with `uv run pytest` and check style with `uv run ruff check`.
 
-The chat engine saves messages and replies in SQLite. It forwards screenshots without saving them. After a restart, interrupted messages can be sent again with the same ID. Run `uv run pytest tests/test_chat.py` to exercise the engine without pages.
+The chat engine saves messages and replies in SQLite. It forwards screenshots without saving them. If a call is interrupted or a reply cannot be saved, the person can retry with the same message ID. Run `uv run pytest tests/test_chat.py` to exercise the engine without pages.
 
 WardLine reads customer profiles, installed products and ticket status through WardBook’s MCP endpoint. The tests start their own WardBook with demo data on a free local port. The pinned WardBook package is only needed for development.
 

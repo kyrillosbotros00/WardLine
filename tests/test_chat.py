@@ -25,6 +25,9 @@ class Agents:
     def __init__(self):
         self.messages = []
         self.ratings = []
+        self.rating_started = asyncio.Event()
+        self.rating_ready = asyncio.Event()
+        self.rating_ready.set()
         self.ready = asyncio.Event()
         self.ready.set()
         self.result = ANSWER
@@ -32,12 +35,14 @@ class Agents:
     async def ask(self, person, chat_id, message_id, text, screenshot=None):
         self.messages.append((person.id, chat_id, message_id, text, screenshot))
         await self.ready.wait()
-        if isinstance(self.result, Exception):
+        if isinstance(self.result, BaseException):
             raise self.result
         return self.result
 
     async def rate(self, person, chat_id, message_id, helped, ticket=False):
         self.ratings.append((person.id, chat_id, message_id, helped, ticket))
+        self.rating_started.set()
+        await self.rating_ready.wait()
         await asyncio.sleep(0)
         await self.ready.wait()
         if isinstance(self.result, Exception):
@@ -198,11 +203,13 @@ async def test_retry(chats, cid, agents, state, seconds):
     assert agents.messages == [(1, cid, mid, "Hello", None)] * 2
 
 
-async def test_restart(chats, cid, sessions, agents):
+@pytest.mark.parametrize("call_started", [False, True])
+async def test_restart(chats, cid, sessions, agents, call_started):
     agents.ready.clear()
     mid = token_hex(16)
     await chats.send(1, cid, mid, "Hello")
-    await asyncio.sleep(0)
+    if call_started:
+        await asyncio.sleep(0)
     cursor = (await chats.read(1, cid)).change
     async with asyncio.timeout(2):
         await chats.stop()
@@ -503,3 +510,77 @@ async def test_question_refusal_then_direct_ticket(chats, cid, agents):
     assert (await chats.read(1, cid)).chat.ticket == "00001001"
     with pytest.raises(chat.Refused):
         await chats.send(1, cid, token_hex(16), "Hello")
+
+
+async def test_rating_accepted_after_ticket(chats, cid, agents):
+    """Closing a chat must preserve feedback already sent to support."""
+    sent, reply = await answer(chats, cid)
+    agents.rating_ready.clear()
+    rating = asyncio.create_task(chats.rate(1, reply.id, "yes"))
+    try:
+        async with asyncio.timeout(2):
+            await agents.rating_started.wait()
+        agents.result = TICKET
+        await answer(chats, cid)
+        closed = await chats.read(1, cid)
+        assert closed.chat.ticket == "00001001"
+    finally:
+        agents.rating_ready.set()
+        await rating
+    update = await chats.read(1, cid)
+    assert update.messages[1].rating == "yes"
+    assert update.messages[1].change > closed.change
+    with pytest.raises(chat.Refused):
+        await chats.rate(1, reply.id, "no")
+    assert agents.ratings == [(1, cid, sent.id, True, False)]
+
+
+@pytest.mark.parametrize("reason", ["limit", "busy"])
+async def test_unrepresentable_delay(chats, cid, agents, reason):
+    """An invalid delay must leave the same message immediately retryable."""
+    agents.result = NotSent(reason, 2**63)
+    mid = token_hex(16)
+    await chats.send(1, cid, mid, "Hello")
+    (failed,) = await finish(chats, cid)
+    assert (failed.state, failed.seconds) == ("unreachable", None)
+    agents.result = ANSWER
+    await chats.send_again(1, mid)
+    sent, reply = await finish(chats, cid)
+    assert sent.state == "answered" and reply.about == mid
+
+
+def page_reply(page):
+    """Build an answer with a specific source page."""
+    return Reply(
+        kind="answer",
+        text="Choose Send",
+        sources=[dict(SOURCE, page=page)],
+        ticket=None,
+    )
+
+
+async def test_large_json_page(chats, cid, agents):
+    """Source pages that fit JSON should survive without truncation."""
+    agents.result = page_reply(2**63)
+    _, reply = await answer(chats, cid)
+    assert reply.sources[0]["page"] == 2**63
+
+
+@pytest.mark.parametrize("failure", ["page", "cancelled"])
+async def test_interrupted_delivery(chats, cid, agents, failure, caplog):
+    """A failed reply write or cancelled call must release the waiting turn."""
+    caplog.set_level(logging.DEBUG)
+    agents.result = (
+        page_reply(10**5000) if failure == "page" else asyncio.CancelledError()
+    )
+    mid = token_hex(16)
+    await chats.send(1, cid, mid, "private question")
+    cursor = (await chats.read(1, cid)).change
+    (failed,) = await finish(chats, cid)
+    assert failed.change > cursor and failed.state == "unreachable"
+    assert failed.seconds is None and failed.text == "private question"
+    assert "private question" not in caplog.text
+    agents.result = ANSWER
+    await chats.send_again(1, mid)
+    sent, reply = await finish(chats, cid)
+    assert sent.state == "answered" and reply.about == mid

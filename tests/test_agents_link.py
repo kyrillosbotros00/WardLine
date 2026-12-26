@@ -246,6 +246,7 @@ async def test_bad_status(recorder, mona):
     for response in [
         Response(status_code=429),
         Response(status_code=503, headers={"Retry-After": "-1"}),
+        Response(status_code=503, headers={"Retry-After": str(2**63)}),
         Response("invalid"),
         Response(status_code=204),
         JSONResponse(TICKET, status_code=201),

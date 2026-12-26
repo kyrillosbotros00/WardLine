@@ -48,6 +48,9 @@ class NotSent(Exception):
 
     def __init__(self, reason: str = "unreachable", seconds: int | None = None):
         """Keep only the reason and optional retry delay."""
+        # Retry delays must fit SQLite signed integers.
+        if seconds is not None and not 0 <= seconds < 2**63:
+            reason, seconds = "unreachable", None
         super().__init__(reason)
         self.reason = reason
         self.seconds = seconds
