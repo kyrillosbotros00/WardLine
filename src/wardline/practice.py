@@ -17,11 +17,12 @@ from fastapi import (
 )
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.routing import APIRoute
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import HTTPBearer
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from wardline.agents_link import Reply
 
+_bearer = HTTPBearer()
 _MAX_IMAGE = 10 * 1024 * 1024
 _ANSWER = "Practice reply. The real agents will answer from your manual.\n1. First step.\n2. Second step."
 _ARABIC = "رد تجريبي. سيجيب المساعد الحقيقي من دليل الاستخدام.\n1. الخطوة الأولى.\n2. الخطوة الثانية."
@@ -43,7 +44,13 @@ class _MemoryRoute(APIRoute):
         handle = super().get_route_handler()
 
         async def read_form(request: Request):
-            """Limit the form to one in-memory file."""
+            """Authenticate before either parser can read the request body."""
+            auth = await _bearer(request)
+            if not secrets.compare_digest(
+                auth.credentials.encode(), request.app.state.secret
+            ):
+                raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
+
             if (
                 request.headers.get("content-type", "")
                 .lower()
@@ -170,7 +177,7 @@ def create_app(secret: str, delay: float = 1) -> FastAPI:
     """Build a practice program with its own in-memory history."""
     practice = _Practice(delay)
     app = FastAPI(openapi_url=None, title="WardLine")
-    app.router.route_class = _MemoryRoute
+    app.state.secret = secret.encode()
 
     @app.get("/docs", include_in_schema=False)
     async def docs(request: Request):
@@ -184,14 +191,12 @@ def create_app(secret: str, delay: float = 1) -> FastAPI:
             swagger_ui_parameters={"validatorUrl": None},
         )
 
-    def authorize(auth: Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]):
-        """Check the manually supplied token without publishing it in the schema."""
-        if not secrets.compare_digest(auth.credentials.encode(), secret.encode()):
-            raise HTTPException(401)
+    app.router.route_class = _MemoryRoute
 
+    # Keep the bearer scheme in Swagger. The route checks it before form parsing.
     @app.post(
         "/messages",
-        dependencies=[Depends(authorize)],
+        dependencies=[Depends(_bearer)],
         responses=_ERRORS,
         response_description="An answer with sources, a question, a ticket or a refusal.",
     )
@@ -222,7 +227,7 @@ def create_app(secret: str, delay: float = 1) -> FastAPI:
 
     @app.post(
         "/ratings",
-        dependencies=[Depends(authorize)],
+        dependencies=[Depends(_bearer)],
         response_model=Reply,
         response_description="The ticket, if the person wants one.",
         responses={
