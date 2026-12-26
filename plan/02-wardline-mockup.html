@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WardLine mockup</title>
+<style>
+/* Two looks, dark and light. The names, logos and pictures of real products stay out. */
+:root { /* Dark: signing up, signing in and PACS */
+  --page: #141417; --paper: #202022; --wash: #2c2b31; --field: #28282c; --line: #3d3d45; --edge: #72727e;
+  --ink: #f1f1f3; --soft: #b0b0ba; --accent: #f6921e; --fail: #ff9b8e;
+  --mine: #b85c00; --theirs: #2c2b31; --mark: #f6921e; --tint: #3a2a1a;
+  --bar: #141417; --on-bar: #f1f1f3;
+  --orange: #f6921e; --on-orange: #231f20;
+  font: 16px/1.5 "Segoe UI", "Open Sans", "Noto Sans", "Noto Sans Arabic", system-ui, sans-serif;
+  color-scheme: dark;
+}
+.ris { /* Like the RIS: RIS and ERP */
+  --page: #f4f4f4; --paper: #ffffff; --wash: #e9e9e9; --field: #ffffff; --line: #d5d5d5; --edge: #85888c;
+  --ink: #333333; --soft: #5e6063; --accent: #2e6da4; --fail: #b02a37;
+  --mine: #2e6da4; --theirs: #ececec; --mark: #a35700; --tint: #fde9d2;
+  --bar: #f6921e; --on-bar: #231f20;
+  font-family: "Helvetica Neue", Helvetica, Arial, "Noto Sans Arabic", sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--page); color: var(--ink); }
+h1, h2, p, ol, ul { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+.main { background: var(--mine); color: #fff; border: 0; border-radius: 8px; min-height: 2.75rem; padding: 0 1.1rem; }
+.main:disabled { opacity: .55; cursor: default; }
+.plain { background: transparent; border: 1px solid var(--edge); border-radius: 8px; min-height: 2.25rem; padding: 0 .8rem; }
+.quiet { color: var(--soft); font-size: .9rem; }
+
+/* Sign up and sign in */
+.door { height: 100%; overflow: auto; padding: 2.5rem 1rem; }
+.door form { max-width: 30rem; margin: auto; padding: 1.75rem; display: grid; gap: 1.1rem; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.door h1 { font-size: 1.5rem; font-weight: 600; line-height: 1.3; }
+.door .main { justify-self: start; }
+.door label, legend { font-size: .9rem; }
+legend { padding: 0; }
+.group > legend { font-size: 1rem; font-weight: 600; color: var(--accent); padding-inline-end: .7rem; }
+.door input:not([type=radio]), .door select {
+  display: block; width: 100%; min-height: 2.75rem; margin-top: .25rem; padding: 0 .65rem;
+  background: var(--field); border: 1px solid var(--edge); border-radius: 8px; font-size: 1rem;
+}
+fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 1rem 0 0; display: grid; gap: .9rem; }
+fieldset.pick { border: 0; padding: 0; display: flex; gap: .5rem; flex-wrap: wrap; }
+fieldset.pick legend { margin-bottom: .25rem; }
+.pick label { font-size: 1rem; border: 1px solid var(--edge); border-radius: 8px; padding: .55rem 1rem .55rem .75rem; }
+.pick label:has(:checked) { background: var(--tint); border-color: var(--orange); }
+.pick input { accent-color: var(--orange); }
+
+/* The empty product screen */
+.screen { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; background: var(--page); color: var(--ink); }
+.bar { display: flex; align-items: center; gap: 1rem; min-height: 3.25rem; padding: 0 1rem; background: var(--bar); color: var(--on-bar); }
+.bar :focus-visible { outline-color: var(--on-bar); }
+.bar strong { font-size: 1.3rem; margin-inline-end: .15rem; }
+.bar .app { white-space: nowrap; }
+#place { background: var(--wash); border-radius: 6px; padding: .15rem .7rem; font-size: .9rem; }
+.menu { margin-inline-start: auto; position: relative; }
+.menu summary { cursor: pointer; min-height: 2.75rem; padding: 0 .75rem; border-radius: 6px; list-style: none; display: flex; align-items: center; gap: .6rem; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary::after { content: ""; width: .5rem; height: .5rem; border: solid; border-width: 0 2px 2px 0; transform: translateY(-.15rem) rotate(45deg); }
+.menu[open] summary::after { transform: translateY(.15rem) rotate(-135deg); }
+.menu[open] summary, .menu summary:hover { background: #8883; }
+.menu div { position: absolute; right: 0; z-index: 3; width: 11rem; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: .3rem; box-shadow: 0 .5rem 1.5rem #0005; }
+.menu div button { display: block; width: 100%; text-align: start; background: none; border: 0; border-radius: 6px; padding: .6rem .75rem; }
+.menu div button:hover { background: var(--wash); }
+.menu div :focus-visible { outline-color: var(--accent); }
+.body { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
+
+/* About: the only place that names the version */
+.about { width: min(24rem, calc(100vw - 2rem)); padding: 1.5rem; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
+.about::backdrop { background: #0009; }
+.about h2 { font-size: 1.3rem; }
+.about dl { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1.5rem; margin: 1.1rem 0 1.4rem; }
+.about dt { color: var(--soft); }
+.about dd { margin: 0; overflow-wrap: anywhere; }
+
+/* PACS: series on the left, the image, the round tool bar below it */
+.viewer { display: grid; grid-template: minmax(0, 1fr) auto / 10.5rem minmax(0, 1fr); min-height: 0; background: #000; }
+.series { grid-row: 1 / 3; background: var(--page); border-inline-end: 3px solid var(--wash); padding: .5rem; }
+.series div { display: flex; align-items: center; gap: .6rem; padding: .4rem; border: 1px solid var(--orange); border-radius: 8px; background: #2a2118; font-size: .85rem; }
+.series i { width: 3.2rem; height: 3.2rem; background: #000; border-radius: 4px; }
+.image { position: relative; display: grid; place-content: center; gap: .3rem; padding: 1.25rem; text-align: center; }
+.image > span { position: absolute; bottom: .6rem; left: .75rem; font-size: .8rem; white-space: pre-line; text-align: start; }
+.image > span + span { left: auto; right: .75rem; text-align: end; }
+.tools { display: flex; gap: .6rem; padding: .5rem .75rem .75rem; min-width: 0; }
+.tools > * { height: 2.6rem; display: flex; align-items: center; background: linear-gradient(#2b2b2d, #1f1f21); border-radius: 2rem; }
+.tools b { width: 2.6rem; justify-content: center; border: 1px solid var(--line); flex: none; }
+.tools div { flex: 1; min-width: 0; overflow: hidden; gap: 1.6rem; padding: 0 1.4rem; }
+
+/* RIS and ERP: orange bar with a white tab, grey menu, blue for what is selected */
+.ris .app { position: relative; align-self: stretch; display: flex; align-items: center; gap: .35rem; margin-inline: -1rem 1.25rem; padding-inline: 1rem .5rem; background: #fff; color: var(--soft); }
+.ris .app::after { content: ""; position: absolute; inset: 0 -1.4rem 0 auto; width: 2.2rem; background: #fff; border-top-right-radius: 1.1rem; transform: skewX(18deg); }
+.ris .app > * { position: relative; z-index: 1; }
+.ris #place { background: none; padding: 0; font-size: 1rem; }
+.office { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); min-height: 0; }
+.side { background: var(--wash); padding: .5rem 0; }
+.side li { position: relative; display: flex; align-items: center; gap: .65rem; padding: .55rem 1rem; }
+.side .on { background: var(--accent); color: #fff; }
+.side .on::after { content: ""; position: absolute; right: 0; border: solid transparent; border-width: .6rem .6rem .6rem 0; border-right-color: var(--page); }
+.work { display: grid; align-content: start; gap: 1.1rem; padding: 1rem 1.25rem; overflow: hidden; }
+.filters { display: flex; align-items: end; gap: .9rem; font-size: .85rem; }
+.filters span { flex: 1; }
+.filters span::after { content: ""; display: block; height: 2rem; margin-top: .2rem; background: #fff; border: 1px solid var(--line); border-radius: 3px; }
+.filters b { font-weight: 400; font-size: .95rem; line-height: 2rem; padding: 0 1.1rem; background: var(--accent); color: #fff; border-radius: 3px; }
+.sheet { border-collapse: collapse; width: 100%; }
+.sheet th { text-align: start; font-size: .85rem; color: var(--accent); border-bottom: 2px solid var(--accent); }
+.sheet th, .sheet td { height: 2.4rem; padding: 0 .6rem; }
+.sheet tbody tr:nth-child(odd) { background: #fff; }
+
+/* The live chat, beside the content so it never covers an image */
+.chat { width: 25rem; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; background: var(--paper); border-inline-start: 1px solid var(--line); }
+.chat header { display: flex; align-items: center; gap: .6rem; padding: .6rem .6rem .6rem .9rem; border-bottom: 1px solid var(--line); }
+.chat h2 { font-size: 1.05rem; margin-inline-end: auto; }
+.mark { width: 2.1rem; height: 2.1rem; display: grid; place-items: center; border-radius: 8px; background: var(--tint); color: var(--mark); }
+.shut { width: 2.25rem; padding: 0; border-color: transparent; font-size: 1.3rem; line-height: 1; }
+.log { overflow: auto; padding: 1rem; display: flex; flex-direction: column; gap: .9rem; }
+.hello { color: var(--soft); font-size: .9rem; }
+.said { max-width: 86%; display: grid; gap: .35rem; }
+.said > p { padding: .6rem .85rem; border-radius: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.me { align-self: flex-end; justify-items: end; }
+.me > p { background: var(--mine); color: #fff; }
+.them > p { background: var(--theirs); justify-self: start; }
+.said small, .said li { font-size: .82rem; color: var(--soft); }
+.said .shot { font-style: italic; }
+.asks { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .9rem; }
+.failed > p { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--fail); }
+.failed .asks { justify-content: flex-end; }
+.failed .why { color: var(--fail); font-size: .9rem; text-align: end; }
+.dots { display: inline-flex; gap: .25rem; margin-inline-start: .4rem; }
+.dots i { width: .35rem; height: .35rem; border-radius: 50%; background: var(--orange); animation: wait 1.2s infinite; }
+.dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes wait { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-.3rem); } }
+
+/* The ticket: a numbered stub that ends the chat */
+.stub {
+  --hole: .55rem; --tear: 5.6rem;
+  background: var(--orange); color: var(--on-orange); border-radius: 8px; flex: none;
+  mask: radial-gradient(circle at 0 var(--tear), #0000 var(--hole), #000 calc(var(--hole) + .5px)),
+        radial-gradient(circle at 100% var(--tear), #0000 var(--hole), #000 calc(var(--hole) + .5px));
+  mask-composite: intersect;
+}
+.stub .top { height: var(--tear); padding: .75rem 1.25rem 0; border-bottom: 2px dashed; }
+.stub b { display: block; font-size: 2rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+.track { display: grid; grid-template-columns: repeat(3, 1fr); padding: 1rem 1.25rem 1.1rem; font-size: .9rem; }
+.track li { position: relative; padding-top: 1.1rem; opacity: .85; }
+.track li::before { content: ""; position: absolute; top: .1rem; left: 0; width: .7rem; height: .7rem; border: 2px solid; border-radius: 50%; }
+.track li:not(:last-child)::after { content: ""; position: absolute; top: .4rem; left: .95rem; right: .25rem; border-top: 2px solid; opacity: .6; }
+.track .now { font-weight: 700; opacity: 1; } .track .now::before { background: currentColor; }
+
+.write { border-top: 1px solid var(--line); padding: .75rem; display: grid; gap: .5rem; }
+.write .row { display: flex; gap: .5rem; align-items: end; }
+.write textarea { flex: 1; min-width: 0; min-height: 2.75rem; max-height: 9rem; resize: none; field-sizing: content; padding: .55rem .7rem; background: var(--field); border: 1px solid var(--edge); border-radius: 8px; }
+.write ::placeholder { color: var(--soft); opacity: 1; }
+.clip, .write .main { width: 2.75rem; min-height: 2.75rem; padding: 0; display: grid; place-items: center; flex: none; }
+.preview { display: flex; align-items: center; gap: .6rem; font-size: .9rem; }
+.preview img { height: 3rem; max-width: 7rem; object-fit: cover; border: 1px solid var(--line); border-radius: 4px; }
+
+/* Only for this mockup */
+.strip { background: #fff; color: #333; border-top: 2px dashed #85888c; padding: .5rem 1rem; display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; align-items: center; font-size: .85rem; color-scheme: light; }
+.strip div { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.strip button { background: #e9e9e9; border: 0; border-radius: 3px; padding: .3rem .6rem; }
+.strip button:hover { background: #d5d5d5; }
+.strip :focus-visible { outline-color: #2e6da4; }
+
+@media (max-width: 46rem) {
+  #place, .series, .side, .filters, .sheet :is(th, td):nth-child(n+5) { display: none; }
+  .viewer, .office { grid-template-columns: minmax(0, 1fr); }
+  .door form { padding: 1.25rem; }
+  .body { position: relative; }
+  .chat { position: absolute; inset: 0; width: auto; border: 0; z-index: 2; }
+}
+@media (prefers-reduced-motion: reduce) { .dots i { animation: none; } }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <section id="signup" class="door">
+    <form>
+      <h1>Create your live chat account</h1>
+      <p class="quiet">Only for this simulation. In a real hospital, the product knows all of this and reports it by itself.</p>
+      <fieldset class="group"><legend>You</legend>
+        <label>Full name <input name="name" value="Mona Adel" autocomplete="off"></label>
+        <label>Work email <input name="email" type="email" value="mona.adel@nilecrest.example" autocomplete="off"></label>
+        <label>Password <input name="password" type="password" value="practice" autocomplete="off"></label>
+      </fieldset>
+      <fieldset class="group"><legend>Your product</legend>
+        <p class="quiet">WardBook has to know this customer, branch and product.</p>
+        <label>Customer name <select name="customer"></select></label>
+        <label>Branch name <select name="branch"></select></label>
+        <fieldset class="pick"><legend>Product you work with</legend></fieldset>
+      </fieldset>
+      <button class="main">Create account</button>
+      <p class="quiet">Already have an account? <button type="button" class="link" data-go="signin">Sign in</button></p>
+    </form>
+  </section>
+
+  <section id="signin" class="door" hidden>
+    <form>
+      <h1>Sign in</h1>
+      <label>Work email <input type="email" value="mona.adel@nilecrest.example" autocomplete="off"></label>
+      <label>Password <input type="password" value="practice" autocomplete="off"></label>
+      <button class="main">Sign in</button>
+      <p class="quiet">New here? <button type="button" class="link" data-go="signup">Create an account</button></p>
+    </form>
+  </section>
+
+  <section id="screen" class="screen" hidden>
+    <header class="bar">
+      <div class="app"><strong id="product"></strong></div><span id="place"></span>
+      <details class="menu"><summary id="who"></summary>
+        <div><button id="open">Live chat</button><button id="info">About</button><button data-go="signin">Sign out</button></div>
+      </details>
+    </header>
+    <div class="body">
+      <main id="drawing"></main>
+      <aside class="chat" aria-label="Live chat" hidden>
+        <header><span class="mark" id="mark"></span><h2>Live chat</h2><button class="plain" id="fresh">New chat</button><button class="plain shut" aria-label="Close live chat">&times;</button></header>
+        <ol class="log" role="log" tabindex="0" aria-label="Messages"></ol>
+        <form class="write">
+          <div class="preview" hidden><img alt="Your screenshot"><span>Screenshot ready to send</span><button type="button" class="link">Remove</button></div>
+          <div class="row">
+            <textarea rows="1" aria-label="Message" placeholder="Write a message"></textarea>
+            <input type="file" accept="image/png,image/jpeg" hidden><button type="button" class="plain clip" title="Add a screenshot" aria-label="Add a screenshot"></button>
+            <button class="main" title="Send" aria-label="Send"></button>
+          </div>
+          <p class="quiet">You can paste a screenshot. It isn't saved. Please leave out patient names.</p>
+        </form>
+      </aside>
+    </div>
+    <dialog class="about" aria-labelledby="about">
+      <h2 id="about"></h2><p class="quiet" id="full"></p>
+      <dl><dt>Version</dt><dd id="version"></dd><dt>Customer</dt><dd id="customer"></dd><dt>Branch</dt><dd id="branch"></dd></dl>
+      <form method="dialog"><button class="main">Close</button></form>
+    </dialog>
+  </section>
+</div>
+
+<footer class="strip">
+  <b>Mockup. Nothing is saved or sent.</b>
+  <div>Go to <button data-go="signup">Sign up</button><button data-go="signin">Sign in</button><button data-go="PACS">PACS</button><button data-go="RIS">RIS</button><button data-go="ERP">ERP</button></div>
+  <div>Show in the chat <button data-say="answer">Answer</button><button data-say="arabic">Arabic</button><button data-say="question">Question</button><button data-say="ticket">Ticket</button><button data-say="refusal">Refusal</button><button data-say="busy">Not sent</button></div>
+</footer>
+
+<script>
+const $ = (s, root = document) => root.querySelector(s);
+const make = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text || '' });
+
+const PLACES = {
+  'Nile Crest Hospital': { Cairo: { PACS: '5.0.3.1123', RIS: '5.1.0.96' }, Dubai: { PACS: '4.2.7.880', RIS: '4.1.2.310' } },
+  'Clinique Beaulac': { Main: { RIS: '5.1.0.96' } },
+  'Cedarfall General': { Main: { PACS: '5.0.2.640', RIS: '5.0.1.77', ERP: '4.3.1.205' } },
+  'Harborlight Clinic': { Beirut: { PACS: '' } },
+  'Acacia Plains Hospital': { Main: { PACS: '3.8.9.200' } },
+  'Old Quay Radiology': { Perth: { PACS: '5.0.1.900' } },
+};
+/* Small line drawings. The ones on the empty screens are only pictures, not buttons. */
+const ICONS = {
+  headset: 'M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v5H4zM17 14h3v5h-3zM20 19c0 2-2 3-4 3h-3', plane: 'M3 11l18-8-8 18-2-8zM11 13L21 3',
+  clip: 'M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8',
+  list: 'M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5', pencil: 'M4 20l1-5L16 4l4 4L9 19z', ruler: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2',
+  sun: 'M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8M12 3v1M12 20v1M3 12h1M20 12h1M5.6 5.6l.7.7M17.7 17.7l.7.7M5.6 18.4l.7-.7M17.7 6.3l.7-.7', pointer: 'M6 3l13 9-6 1-3 6z',
+  info: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 11v5M12 7.5v.2', camera: 'M3 8h4l2-3h6l2 3h4v11H3zM12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', undo: 'M9 4L4 9l5 5M4 9h9a5.5 5.5 0 0 1 0 11h-2', redo: 'M15 4l5 5-5 5M20 9h-9a5.5 5.5 0 0 0 0 11h2',
+  calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', swap: 'M4 8h15l-3-3M20 16H5l3 3', file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+  chart: 'M4 4v16h16M8 16v-4M12 16V8M16 16v-6', person: 'M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8M4 21a8 8 0 0 1 16 0', box: 'M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9',
+};
+/* PACS has the dark look. RIS and ERP have the light one. */
+const LOOK = { PACS: 'pacs', RIS: 'ris', ERP: 'ris' };
+const PRODUCTS = {
+  PACS: { full: 'Picture archiving and communication system', stand: 'Stand-in for your PACS viewer.',
+    vague: 'How do I send it?', which: 'What do you want to send: a whole study, or a single image?', ask: 'How do I send a study to another PACS?',
+    answer: '1. Open the study list and select the study.\n2. Choose Send.\n3. Pick the destination and confirm.',
+    sources: ['4.2 Sending studies, page 31', '4.3 Destinations, page 34'],
+    problem: 'We have a problem. Since 09:00 no CT study reaches the PACS.' },
+  RIS: { full: 'Radiology information system', stand: 'Stand-in for your RIS.', on: 'Worklist',
+    vague: 'How do I change it?', which: 'What do you want to change: an appointment, or a report?',
+    menu: { Appointments: 'calendar', Worklist: 'list', Finance: 'swap', 'Billing reports': 'file', 'Patient reports': 'file', Dashboard: 'chart' },
+    filters: ['Patient name', 'Study date', 'Machine', 'Report status'], heads: ['Patient ID', 'Status', 'Patient name', 'Procedure', 'Study date', 'Machine'], ask: 'How do I move an appointment to another room?',
+    answer: '1. Open the day view and select the appointment.\n2. Choose Change room.\n3. Pick the room and save.',
+    sources: ['3.4 Appointments, page 22'],
+    problem: "We have a problem. The worklist shows yesterday's patients." },
+  ERP: { full: 'Enterprise resource planning', stand: 'Stand-in for your ERP.', on: 'Invoices',
+    vague: 'How do I print it?', which: 'What do you want to print: an invoice, or a stock list?',
+    menu: { Invoices: 'file', Payments: 'swap', Stock: 'box', Suppliers: 'person', Dashboard: 'chart' },
+    filters: ['Supplier', 'Due date', 'Status'], heads: ['Invoice', 'Status', 'Supplier', 'Due date', 'Amount'], ask: 'How do I print an invoice again?',
+    answer: '1. Open Invoices and select the invoice.\n2. Choose Print copy.\n3. Pick the printer and confirm.',
+    sources: ['6.1 Printing, page 58'],
+    problem: 'We have a problem. The invoice export stops at page 2.' },
+};
+const ARABIC = { ask: 'كيف أرسل فحصًا إلى نظام PACS في مستشفى آخر؟', answer: '1. افتح قائمة الفحوصات وحدّد الفحص.\n2. اضغط «إرسال».\n3. اختر الوجهة ثم اضغط «تأكيد».' };
+const STATES = ['Open', 'In progress', 'Closed'];
+
+const me = { name: 'Mona Adel', email: 'mona.adel@nilecrest.example', customer: 'Nile Crest Hospital', branch: 'Cairo', product: 'PACS', version: '5.0.3.1123' };
+const log = $('.log'), chat = $('.chat'), box = $('.write textarea'), preview = $('.preview');
+let busy = false, ended = false, shot = null, stub = null, timer = null;
+
+/* Sign up: the branch follows the customer, the product follows the branch */
+const signup = $('#signup form');
+function fill(select, names) { select.replaceChildren(...names.map(n => new Option(n))); }
+function branches() { fill(signup.branch, Object.keys(PLACES[signup.customer.value])); products(); }
+function products() {
+  const pick = $('.pick');
+  pick.querySelectorAll('label').forEach(l => l.remove());
+  Object.keys(PLACES[signup.customer.value][signup.branch.value]).forEach((name, i) => {
+    const label = make('label'), radio = Object.assign(make('input'), { type: 'radio', name: 'product', value: name, checked: i === 0 });
+    label.append(radio, ' ' + name); pick.append(label);
+  });
+}
+/* The version is never asked for. It comes from WardBook. */
+function known(customer, branch, product) { return (PLACES[customer][branch] || {})[product] || ''; }
+fill(signup.customer, Object.keys(PLACES)); branches();
+signup.customer.onchange = branches; signup.branch.onchange = products;
+signup.onsubmit = e => {
+  e.preventDefault();
+  Object.assign(me, { name: signup.name.value || 'New person', email: signup.email.value, customer: signup.customer.value, branch: signup.branch.value,
+    product: signup.product.value, version: known(signup.customer.value, signup.branch.value, signup.product.value) });
+  box.value = ''; fresh(); go(me.product);
+};
+$('#signin form').onsubmit = e => { e.preventDefault(); go(me.product); };
+
+/* Moving between the pages */
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); path.setAttribute('d', ICONS[name]); svg.append(path); return svg;
+}
+function picture(tag, cls) { const el = make(tag, cls); el.setAttribute('aria-hidden', 'true'); return el; }
+const REST = 'Nothing here works except the menu under your name.';
+function drawing(product) {
+  const p = PRODUCTS[product], art = make('main', product === 'PACS' ? 'viewer' : 'office');
+  if (product === 'PACS') {
+    const series = picture('div', 'series'), card = make('div'), image = make('div', 'image'), tools = picture('div', 'tools'), round = make('b'), pill = make('div');
+    card.append(make('i'), 'Empty'); series.append(card);
+    image.append(make('p', '', 'No study open'), make('p', 'quiet', p.stand + ' ' + REST), picture('span'), picture('span'));
+    image.children[2].textContent = 'WW/WL 0:0\nZoom 100%'; image.children[3].textContent = 'Img 0/0';
+    round.append(icon('list')); pill.append(...['pencil', 'ruler', 'sun', 'pointer', 'info', 'camera', 'grid', 'undo', 'redo'].map(icon)); tools.append(round, pill);
+    art.append(series, image, tools); return art;
+  }
+  const side = picture('ul', 'side'), work = make('div', 'work'), filters = picture('div', 'filters'), table = make('table', 'sheet'), top = table.createTHead().insertRow(), rows = table.createTBody();
+  Object.entries(p.menu).forEach(([name, sign]) => { const li = make('li', name === p.on ? 'on' : ''); li.append(icon(sign), name); side.append(li); });
+  filters.append(...p.filters.map(f => make('span', '', f)), make('b', '', 'Search'));
+  p.heads.forEach(h => top.append(make('th', '', h)));
+  for (let i = 0; i < 9; i++) { const row = rows.insertRow(); if (i) p.heads.forEach(() => row.insertCell()); else row.append(Object.assign(make('td', '', 'No records to view.'), { colSpan: p.heads.length })); }
+  work.append(filters, table, make('p', 'quiet', p.stand + ' ' + REST)); art.append(side, work); return art;
+}
+$('#mark').append(icon('headset')); $('.clip').append(icon('clip')); $('.write .main').append(icon('plane'));
+function go(page) {
+  const inside = page in PRODUCTS;
+  $('#signup').hidden = page !== 'signup'; $('#signin').hidden = page !== 'signin'; $('#screen').hidden = !inside;
+  $('.menu').open = false;
+  if (!inside) { chat.hidden = true; return; }
+  if (me.product !== page) { me.product = page; me.version = known(me.customer, me.branch, page) || known('Cedarfall General', 'Main', page); box.value = ''; fresh(); }
+  if (!log.children.length) fresh();
+  $('#screen').className = 'screen ' + LOOK[page];
+  $('#product').textContent = page; $('#place').textContent = me.customer + ', ' + me.branch; $('#who').textContent = me.name;
+  $('#about').textContent = 'About ' + page; $('#full').textContent = PRODUCTS[page].full; $('#version').textContent = me.version || 'Not known';
+  $('#customer').textContent = me.customer; $('#branch').textContent = me.branch;
+  const art = drawing(page); art.id = 'drawing'; $('#drawing').replaceWith(art);
+}
+$('#info').onclick = () => { $('.menu').open = false; $('#who').focus(); $('.about').showModal(); };
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+
+/* The chat */
+function openChat() {
+  if (chat.hidden && stub) status(1);
+  chat.hidden = false; $('.menu').open = false; box.focus(); bottom();
+}
+$('#open').onclick = openChat;
+$('.shut').onclick = () => { chat.hidden = true; };
+$('#fresh').onclick = () => { fresh(); box.focus(); };
+function bottom() { log.scrollTop = log.scrollHeight; }
+function add(item) { log.append(item); bottom(); return item; }
+function lock(on) { busy = on; $('.write .main').disabled = on; }
+function fresh() {
+  clearTimeout(timer); log.replaceChildren(); stub = null; ended = false; lock(false); $('.write').hidden = false; box.value = ''; drop();
+  add(make('li', 'hello', `You're chatting with an AI assistant for ${me.product}. If it can't help, it opens a ticket for an engineer.`));
+}
+const now = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function say(who, text) {
+  const item = make('li', 'said ' + who), p = make('p', '', text); p.dir = 'auto'; item.append(p); return item;
+}
+function button(text, cls, act) { const b = make('button', cls, text); b.type = 'button'; b.onclick = act; return b; }
+
+function send(text, image) {
+  if (ended) fresh();
+  const item = say('me', text || 'Screenshot');
+  if (image) item.append(make('small', 'shot', 'Screenshot sent, not saved'));
+  item.append(make('small', '', now())); add(item);
+  if (/^\d+(\.\d+){1,3}$/.test(text)) me.version = text;
+  wait(kindOf(text), item);
+}
+function kindOf(text) {
+  const t = text.toLowerCase();
+  if (t === PRODUCTS[me.product].vague.toLowerCase()) return 'question';
+  if (t.includes('problem')) return 'ticket';
+  if (t.includes('weather')) return 'refusal';
+  if (t.includes('busy') || t.includes('limit')) return 'busy';
+  if (!me.version) return 'question';
+  return /[\u0600-\u06ff]/.test(t) ? 'arabic' : 'answer';
+}
+function wait(kind, item) {
+  lock(true);
+  const typing = make('li', 'hello', 'Support is typing'), dots = make('span', 'dots');
+  dots.append(make('i'), make('i'), make('i')); typing.append(dots); add(typing);
+  timer = setTimeout(() => { typing.remove(); lock(false); reply(kind, item); }, 1300);
+}
+function reply(kind, item) {
+  const p = PRODUCTS[me.product];
+  if (kind === 'busy') {
+    item.classList.add('failed');
+    const row = make('div', 'asks'), why = make('span', 'why', 'Not sent. Support is busy. Try again in 5 seconds.');
+    row.append(why, button('Send again', 'plain', () => { item.classList.remove('failed'); row.remove(); wait('answer', item); }));
+    item.append(row); return bottom();
+  }
+  if (kind === 'question') return add(say('them', me.version ? p.which : `Which version of ${me.product} do you have? Your IT team can tell you.`));
+  if (kind === 'refusal') return add(say('them', 'I can only help with your PACS, RIS and ERP products.'));
+  if (kind === 'ticket') return ticket();
+  const out = say('them', kind === 'arabic' ? ARABIC.answer : p.answer), list = make('ul');
+  p.sources.forEach(s => list.append(make('li', '', `Source: ${me.product} manual, ${s}`)));
+  const help = make('div', 'asks', 'Did this help?');
+  help.append(button('Yes', 'plain', () => { help.textContent = "Thanks. That's noted."; }), button('No', 'plain', () => sure(help)));
+  out.append(list, help); add(out);
+}
+function sure(help) {
+  help.textContent = 'Open a ticket for an engineer?';
+  help.append(button('Open ticket', 'main', () => { help.textContent = "Thanks. That's noted."; ask(); }), button('No, thanks', 'plain', () => { help.textContent = "Thanks. That's noted."; }));
+  bottom();
+}
+function ask() {
+  const item = say('me', 'Open a ticket for an engineer.'); item.append(make('small', '', now())); add(item); wait('ticket', item);
+}
+function ticket() {
+  add(say('them', `This needs an engineer. I've opened a ticket for the ${me.product} team, with a summary of our chat. They'll write to ${me.email}.`));
+  stub = make('li', 'stub');
+  const top = make('div', 'top', 'Ticket'), track = make('ol', 'track');
+  top.append(make('b', '', '00001042')); STATES.forEach(s => track.append(make('li', '', s))); stub.append(top, track); add(stub); status(0);
+  const again = make('li'); again.append(button('Start a new chat', 'main', () => { fresh(); box.focus(); })); add(again);
+  ended = true; $('.write').hidden = true;
+  log.querySelectorAll('.asks button').forEach(b => b.previousElementSibling?.matches('.why') ? b.remove() : b.parentElement.remove());
+  bottom();
+}
+function status(n) { stub.querySelectorAll('.track li').forEach((li, i) => li.classList.toggle('now', i === n)); }
+
+/* Writing, and adding a screenshot by paste or button */
+function drop() { shot = null; preview.hidden = true; $('.write input').value = ''; }
+function hold(file) { if (!file || !file.type.startsWith('image/')) return; shot = file; $('img', preview).src = URL.createObjectURL(file); preview.hidden = false; }
+$('.write input').onchange = e => hold(e.target.files[0]);
+$('.clip').onclick = () => $('.write input').click();
+$('.preview button').onclick = drop;
+$('.write').addEventListener('paste', e => { const f = [...e.clipboardData.files][0]; if (f) { e.preventDefault(); hold(f); } });
+$('.write').onsubmit = e => {
+  e.preventDefault();
+  const text = box.value.trim();
+  if (busy || (!text && !shot)) return;
+  send(text, shot); box.value = ''; drop();
+};
+box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('.write').requestSubmit(); } };
+
+/* The buttons of the mockup */
+document.querySelectorAll('[data-say]').forEach(b => b.onclick = () => {
+  if ($('#screen').hidden) go(me.product);
+  openChat(); if (busy) return;
+  const p = PRODUCTS[me.product];
+  send({ answer: p.ask, arabic: ARABIC.ask, question: p.vague, ticket: p.problem, refusal: "What's the weather tomorrow?", busy: 'Is the archive busy at night?' }[b.dataset.say]);
+});
+</script>
+</body>
+</html>

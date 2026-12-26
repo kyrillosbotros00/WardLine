@@ -1,0 +1,8 @@
+.venv/
+data/
+.env*
+!.env.example
+.workers/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
