@@ -53,6 +53,11 @@ async def test_confirm(link, wardbook, customer, branch, site, name, version):
     [
         (NILE, "Cairo", "ERP"),
         ("Nowhere", "Cairo", "PACS"),
+        ("", "Cairo", "PACS"),
+        (NILE, "   ", "PACS"),
+        (NILE, "Cairo", ""),
+        ("Nile Crest Hosp.", "Cairo", "PACS"),
+        pytest.param("x" * 10_000, "Cairo", "PACS", id="long-customer"),
         ("x' OR Name != '", "Cairo", "PACS"),
         (NILE, "Cairo", "ERP' OR Product__c='PACS"),
     ],
@@ -63,13 +68,13 @@ async def test_no_match(link, customer, branch, product):
 
 
 @pytest.mark.parametrize(
-    ("name", "lookup"),
+    ("name", "lookup", "different"),
     [
-        ("École St. John's", "ÉCOLE ST. JOHN'S"),
-        ("مستشفى الأرز", "مستشفى  الأرز"),
+        ("École St. John's", "ÉCOLE ST. JOHN'S", "Ecole St. John's"),
+        ("مستشفى الأرز", "مستشفى  الأرز", "مستشفى الارز"),
     ],
 )
-async def test_saved_names(link, wardbook, name, lookup):
+async def test_saved_names(link, wardbook, name, lookup, different):
     """Preserve accents, Arabic, backslashes and apostrophes."""
     with wardbook.begin() as db:
         account = save_account(
@@ -86,11 +91,13 @@ async def test_saved_names(link, wardbook, name, lookup):
     profile = await link.confirm(lookup, r"East\St.  Mary's", "RIS")
     assert profile.account_id == expected
     assert profile.customer == name
+    assert await link.confirm(different, profile.branch, "RIS") is None
 
 
 async def test_current(link, wardbook):
     """Follow a renamed branch by id until the product is removed."""
     original = await link.confirm(NILE, "Cairo", "PACS")
+    assert await link.confirm(NILE, "Cairo", "PACS") == original
     with wardbook.begin() as db:
         account = db.get(Account, original.account_id)
         save_account(
@@ -105,7 +112,9 @@ async def test_current(link, wardbook):
         )
         pacs = next(asset for asset in account.assets if asset.Product__c == "PACS")
         change_version(db, pacs, "5.1.0.2")
+    assert await link.confirm(NILE, "Cairo", "PACS") is None
     current = await link.current(original.account_id, "PACS")
+    assert await link.confirm(NILE, "New Cairo", "PACS") == current
     assert (current.customer, current.branch, current.version) == (
         NILE,
         "New Cairo",
