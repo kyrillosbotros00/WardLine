@@ -384,3 +384,32 @@ async def test_examples(practice):
         assert example["kind"] == kind
         assert bool(example["sources"]) == (kind == "answer")
         assert bool(example["ticket"]) == (kind == "ticket")
+
+
+async def test_unicode_limits(link, mona):
+    """Count characters in accented input and cite the caller's product."""
+    mona.name = "É" * 80
+    mona.email = "a" * 68 + "@example.org"
+    mona.product = "ERP"
+    text = "Étude" * 2000
+    answer = await link.ask(mona, CHAT, MESSAGE, text)
+    assert answer.text == ANSWER
+    assert [source["manual"] for source in answer.sources] == ["ERP manual"] * 2
+    assert await link.ask(mona, CHAT, MESSAGE, text) == answer
+    assert await link.rate(mona, CHAT, MESSAGE, True) is None
+
+
+@pytest.mark.parametrize(
+    "authorization,status",
+    [(None, 401), ("Bearer wrong", 401), ("Bearer practice", 422)],
+    ids=["missing", "wrong", "correct"],
+)
+async def test_two_screenshots(practice, authorization, status):
+    """Require the secret even when the upload exceeds the one-file limit."""
+    headers = {"Authorization": authorization} if authorization else {}
+    file = ("screenshot", ("screenshot.png", PNG, "image/png"))
+    async with httpx2.AsyncClient(base_url=practice, headers=headers) as http:
+        response = await http.post(
+            "/messages", data=dict(FORM, text=""), files=[file, file]
+        )
+    assert response.status_code == status
