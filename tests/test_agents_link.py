@@ -457,3 +457,21 @@ async def test_rejected_body_unread(path, encoding):
         response = await http.post(path, headers=headers, content=body())
     assert response.status_code == 401
     assert not consumed
+
+
+async def test_docs_authorization():
+    """Keep both Authorize controls usable without publishing the configured secret."""
+    secret = "invented-docs-marker"
+    with serving(create_app(secret, 0)) as url:
+        async with httpx2.AsyncClient(base_url=url) as http:
+            schema = await http.get("/docs?schema")
+    assert schema.status_code == 200
+    assert secret not in schema.text
+    spec = schema.json()
+    schemes = spec["components"]["securitySchemes"]
+    for path in ["/messages", "/ratings"]:
+        security = spec["paths"][path]["post"]["security"]
+        assert len(security) == 1
+        (scheme,) = security[0]
+        assert schemes[scheme]["type"] == "http"
+        assert schemes[scheme]["scheme"] == "bearer"
