@@ -8,9 +8,9 @@ from secrets import token_hex
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from wardline import chat
+from wardline import agents_link, chat
 from wardline.agents_link import NotSent, Reply
-from wardline.models import Message, Person
+from wardline.models import Message, Person, open_database
 
 pytestmark = pytest.mark.anyio
 PNG = b"\x89PNG\r\n\x1a\nprivate-image"
@@ -51,7 +51,7 @@ def agents():
 
 
 @pytest.fixture
-async def chats(sessions, agents):
+def people(sessions):
     """Give each test twenty independent demo logins."""
     with sessions.begin() as db:
         for i in range(1, 21):
@@ -69,7 +69,12 @@ async def chats(sessions, agents):
                     account_id="001000000000000001",
                 )
             )
-    engine = chat.Chats(sessions, agents)
+    return sessions
+
+
+@pytest.fixture
+async def chats(people, agents):
+    engine = chat.Chats(people, agents)
     await engine.start()
     try:
         yield engine
@@ -213,6 +218,46 @@ async def test_restart(chats, cid, sessions, agents):
         await restarted.stop()
 
 
+async def test_practice_restart(people, practice, database):
+    """Reopen the SQLite file and retry an interrupted HTTP turn."""
+    link = agents_link.Agents(practice, "practice")
+    engine = chat.Chats(people, link)
+    await engine.start()
+    try:
+        cid = (await engine.latest(1)).id
+        for question, prefix in [
+            ("How do I send a study?", "Practice reply."),
+            ("كيف أرسل الدراسة؟", "رد تجريبي."),
+        ]:
+            await engine.send(1, cid, token_hex(16), question)
+            sent, reply = (await finish(engine, cid))[-2:]
+            assert sent.text == question and sent.state == "answered"
+            assert reply.kind == "answer" and reply.text.startswith(prefix)
+            assert len(reply.sources) == 2 and reply.about == sent.id
+
+        mid = token_hex(16)
+        await engine.send(1, cid, mid, "How do I print?")
+        await asyncio.sleep(0)
+        assert (await engine.read(1, cid)).messages[-1].state == "waiting"
+    finally:
+        async with asyncio.timeout(2):
+            await engine.stop()
+
+    link = agents_link.Agents(practice, "practice")
+    restarted = chat.Chats(open_database(database), link)
+    await restarted.start()
+    try:
+        failed = (await restarted.read(1, cid)).messages[-1]
+        assert (failed.id, failed.state) == (mid, "unreachable")
+        await restarted.send_again(1, mid)
+        rows = await finish(restarted, cid)
+        assert len(rows) == 6
+        assert rows[-2].id == rows[-1].about == mid
+        assert rows[-2].state == "answered" and rows[-1].kind == "answer"
+    finally:
+        await restarted.stop()
+
+
 async def test_private(chats, cid, agents):
     sent, reply = await answer(chats, cid)
     await chats.rate(1, reply.id, "no")
@@ -259,6 +304,46 @@ async def test_log(chats, cid, agents):
     await chats.send(1, cid, token_hex(16), "  " + log.replace("\n", "\r\n") + "\r\n")
     sent, _ = await finish(chats, cid)
     assert sent.text == agents.messages[0][3] == log
+
+
+async def test_repeated_log(chats, cid, agents):
+    """Identical text is a new turn only with a fresh id."""
+    log = "\n".join(["<b>École</b>", "", "   سطر", "café 📝"] * 50)
+    for _ in range(2):
+        mid = token_hex(16)
+        await chats.send(1, cid, mid, log.replace("\n", "\r\n"))
+        await finish(chats, cid)
+        await chats.send(1, cid, mid, log)
+    assert [row.text for row in (await finish(chats, cid))[::2]] == [log, log]
+    assert [call[3] for call in agents.messages] == [log, log]
+
+
+async def test_empty_and_very_long(chats, cid, agents):
+    for text, error in [
+        ("", "Write a message or add a screenshot."),
+        ("\t\r\n\u00a0", "Write a message or add a screenshot."),
+        ("é" * 100_000, "Write at most 10,000 characters."),
+    ]:
+        with pytest.raises(chat.Refused) as exc:
+            await chats.send(1, cid, token_hex(16), text)
+        assert exc.value.message == error
+    assert (await chats.read(1, cid)).messages == []
+    assert agents.messages == []
+
+
+async def test_invalid_ticket_ids(chats, cid, agents):
+    """A rejected request must leave the earlier No intact."""
+    _, reply = await answer(chats, cid)
+    await chats.rate(1, reply.id, "no")
+    other = (await chats.latest(2)).id
+    foreign = token_hex(16)
+    await chats.send(2, other, foreign, "Hello")
+    await finish(chats, other, 2)
+    for mid in ("abc", foreign, reply.id):
+        with pytest.raises(chat.NotFound):
+            await chats.request_ticket(1, reply.id, mid)
+    _, rated = await finish(chats, cid)
+    assert rated.rating == "no" and len(agents.ratings) == 1
 
 
 async def test_image(chats, cid, agents, database):
@@ -390,7 +475,19 @@ def test_chat_tables(sessions):
     from sqlalchemy import inspect
 
     with sessions() as db:
-        assert {"chat", "message"} <= set(inspect(db.connection()).get_table_names())
+        schema = inspect(db.connection())
+        assert {"chat", "message"} <= set(schema.get_table_names())
+        for table, fields in [
+            ("chat", "id person_id started ticket"),
+            (
+                "message",
+                (
+                    "id chat_id number kind text sources screenshot about "
+                    "state seconds rating created change"
+                ),
+            ),
+        ]:
+            assert {c["name"] for c in schema.get_columns(table)} == set(fields.split())
 
 
 async def test_question_refusal_then_direct_ticket(chats, cid, agents):
