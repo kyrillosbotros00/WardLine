@@ -243,12 +243,12 @@ An answer has two sources: "PACS manual", "4.2 Practice section", page 31, and "
 | Rate an answer "yes", another one "no", then the second one "no" with a ticket | Nothing, nothing, then the ticket |
 | A wrong secret, a stopped server, no reply within 1 second, the kind "joke", a ticket without a number, 429 without seconds | `NotSent` "unreachable" each time |
 
-- [ ] Write the API check and the tests, and see them fail
-- [ ] Build WardLine's side, the practice program and `wardline practice`
-- [ ] See everything pass
-- [ ] Break one rule of the API at a time in the practice program, see the right test of the API check fail, and undo it
-- [ ] Open `http://localhost:8003/docs` in a browser and send one message and one rating by hand
-- [ ] Copy the API file to `docs/agents-api.md`, then commit "feat: API for the agents, API check and practice program"
+- [x] Write the API check and the tests, and see them fail
+- [x] Build WardLine's side, the practice program and `wardline practice`
+- [x] See everything pass
+- [x] Break one rule of the API at a time in the practice program, see the right test of the API check fail, and undo it
+- [x] Open `http://localhost:8003/docs` in a browser and send one message and one rating by hand
+- [x] Copy the API file to `docs/agents-api.md`, then commit "feat: API for the agents, API check and practice program"
 
 ## Task 4: The chat itself, still without pages
 
