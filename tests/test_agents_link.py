@@ -475,3 +475,37 @@ async def test_docs_authorization():
         (scheme,) = security[0]
         assert schemes[scheme]["type"] == "http"
         assert schemes[scheme]["scheme"] == "bearer"
+
+
+@pytest.mark.parametrize(
+    "text,source_fields,encoding",
+    [
+        pytest.param("Send", {"chapter": 2}, "utf-8", id="extra-source-field"),
+        pytest.param("\x1c\x1d\x1e\x1f", {}, "utf-8", id="blank-text"),
+        pytest.param("Send", {"manual": "\x1c"}, "utf-8", id="blank-manual"),
+        pytest.param("Send", {"section": "\x1f"}, "utf-8", id="blank-section"),
+        pytest.param("\ud800", {}, "utf-8", id="unpaired-surrogate"),
+        pytest.param("Send", {}, "utf-8-sig", id="utf-8-sig"),
+        pytest.param("Send", {}, "utf-16", id="utf-16"),
+        pytest.param("Send", {}, "utf-32", id="utf-32"),
+    ],
+)
+async def test_incompatible_answers(recorder, mona, text, source_fields, encoding):
+    """Both the independent check and the live client must reject these answers."""
+    import json
+
+    from test_agents_api import reply as check_reply
+
+    source = {"manual": "PACS manual", "section": "Sending studies", "page": 31}
+    answer = {
+        "kind": "answer",
+        "text": text,
+        "sources": [source | source_fields],
+        "ticket": None,
+    }
+    body = json.dumps(answer).encode(encoding)
+    client, _, state = recorder
+    state.response = Response(body, media_type="application/json")
+    with pytest.raises((AssertionError, ValueError)):
+        check_reply(httpx2.Response(200, content=body))
+    await unreachable(client.ask(mona, CHAT, MESSAGE, QUESTION))

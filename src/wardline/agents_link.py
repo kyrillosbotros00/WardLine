@@ -13,7 +13,7 @@ from wardline.models import Person
 # HTTP/1.1 debug traces include rejected Authorization headers.
 logging.getLogger("httpcore2.http11").addFilter(lambda record: False)
 
-NonBlank = Annotated[str, Field(pattern=r"\S")]
+NonBlank = Annotated[str, Field(pattern=re.compile(r"\S"))]
 
 
 class Source(TypedDict):
