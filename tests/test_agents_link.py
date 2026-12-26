@@ -404,12 +404,56 @@ async def test_unicode_limits(link, mona):
     [(None, 401), ("Bearer wrong", 401), ("Bearer practice", 422)],
     ids=["missing", "wrong", "correct"],
 )
-async def test_two_screenshots(practice, authorization, status):
+@pytest.mark.parametrize("path", ["/messages", "/ratings"])
+async def test_two_screenshots(practice, authorization, status, path):
     """Require the secret even when the upload exceeds the one-file limit."""
     headers = {"Authorization": authorization} if authorization else {}
     file = ("screenshot", ("screenshot.png", PNG, "image/png"))
     async with httpx2.AsyncClient(base_url=practice, headers=headers) as http:
-        response = await http.post(
-            "/messages", data=dict(FORM, text=""), files=[file, file]
-        )
+        response = await http.post(path, data=dict(FORM, text=""), files=[file, file])
     assert response.status_code == status
+
+
+@pytest.mark.parametrize("path", ["/messages", "/ratings"])
+@pytest.mark.parametrize(
+    "authorization", [None, "Bearer wrong"], ids=["missing", "wrong"]
+)
+@pytest.mark.parametrize(
+    "encoding,body",
+    [
+        ("multipart/form-data", b"no boundary"),
+        ("application/x-www-form-urlencoded", b"x=y&" * 1001),
+    ],
+    ids=["missing-boundary", "too-many-fields"],
+)
+async def test_auth_before_invalid_form(practice, path, authorization, encoding, body):
+    """Form parsing errors must never take priority over authentication."""
+    headers = {"Content-Type": encoding}
+    if authorization:
+        headers["Authorization"] = authorization
+    async with httpx2.AsyncClient(base_url=practice) as http:
+        response = await http.post(path, headers=headers, content=body)
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("path", ["/messages", "/ratings"])
+@pytest.mark.parametrize(
+    "encoding",
+    ["multipart/form-data; boundary=demo", "application/x-www-form-urlencoded"],
+)
+async def test_rejected_body_unread(path, encoding):
+    """A 401 must not consume even the first chunk of a submitted form."""
+    consumed = False
+
+    async def body():
+        """Record when the app requests bytes from the transport."""
+        nonlocal consumed
+        consumed = True
+        yield b"--demo--\r\n"
+
+    transport = httpx2.ASGITransport(app=create_app("practice", 0))
+    headers = {"Content-Type": encoding, "Authorization": "Bearer wrong"}
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as http:
+        response = await http.post(path, headers=headers, content=body())
+    assert response.status_code == 401
+    assert not consumed
