@@ -1,11 +1,13 @@
 """Read customer profiles and tickets through WardBook's real MCP endpoint."""
 
 import asyncio
+import logging
 import os
 import socket
 from datetime import date
 
 import pytest
+import uvicorn
 from sqlalchemy import select
 from wardbook.models import Account
 from wardbook.records import add_asset, change_version, remove_asset, save_account
@@ -170,3 +172,38 @@ async def test_unavailable(wardbook, failure, caplog, monkeypatch):
     assert token not in caplog.text
     assert NILE not in caplog.text
     assert "Cairo" not in caplog.text
+
+
+@pytest.mark.parametrize("malformed", [False, True], ids=["lookup", "invalid-header"])
+async def test_private_logs(wardbook, caplog, malformed):
+    """Keep requests private after Uvicorn configures logging at startup."""
+    token = os.environ["WARDBOOK_TOKEN"]
+    with (
+        caplog.at_level(logging.DEBUG),
+        caplog.at_level(logging.NOTSET, logger="mcp"),
+        caplog.at_level(logging.NOTSET, logger="httpcore2"),
+    ):
+        link = WardBook(
+            os.environ["WARDBOOK_URL"], token + "\n" if malformed else token
+        )
+        uvicorn.Config(lambda: None)
+        logging.getLogger(__name__).debug("capture active")
+        if malformed:
+            with pytest.raises(WardBookDown):
+                await link.confirm(NILE, "Cairo", "PACS")
+        else:
+            assert await link.confirm(NILE, "Cairo", "PACS") is not None
+
+    assert "capture active" in caplog.text
+    exposed = {
+        label
+        for label, value in [
+            ("customer", NILE),
+            ("branch", "Cairo"),
+            ("query", "SELECT AccountId"),
+            ("token", token),
+        ]
+        if value in caplog.text
+    }
+    caplog.clear()
+    assert not exposed

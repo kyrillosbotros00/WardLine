@@ -13,6 +13,15 @@ _PATH = "/platform/mcp/v1/platform/sobject-mutations"
 _PROFILE = "SELECT AccountId, Account.Name, Account.Site, Version__c FROM Asset WHERE "
 _log = logging.getLogger(__name__)
 
+# MCP traces include query text and HTTP traces can include rejected bearer headers.
+# Uvicorn resets logger.disabled at startup but preserves these filters.
+for _logger in (
+    "mcp.client.streamable_http",
+    "mcp.shared.jsonrpc_dispatcher",
+    "httpcore2.http11",
+):
+    logging.getLogger(_logger).addFilter(lambda record: False)
+
 
 class WardBookDown(Exception):
     """WardBook could not complete a read."""
