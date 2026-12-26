@@ -121,10 +121,10 @@ Throwaway tests on this computer, 25 December 2026:
 | The name "منى عادل" | Comes back unchanged |
 | Look at the rights of the database folder and file | Only their owner can open them |
 
-- [ ] Create the project with `uv init --package` on Python 3.14, add the packages and the GitHub check
-- [ ] Write the tests and see them fail
-- [ ] Build the table, `open_database` and the accounts
-- [ ] See the tests pass, then commit "feat: project and accounts"
+- [x] Create the project with `uv init --package` on Python 3.14, add the packages and the GitHub check
+- [x] Write the tests and see them fail
+- [x] Build the table, `open_database` and the accounts
+- [x] See the tests pass, then commit "feat: project and accounts"
 
 ## Task 2: Link to WardBook
 
