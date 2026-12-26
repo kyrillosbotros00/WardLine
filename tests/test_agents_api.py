@@ -8,9 +8,12 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from pydantic import TypeAdapter
 
 from wardline.wardbook_link import WardBook
 
+# Decode the wire bytes as UTF-8 JSON, then check the contract independently.
+_JSON = TypeAdapter(object)
 QUESTION = "How do I send a study to another PACS?"
 PNG = b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8A"
@@ -48,19 +51,23 @@ async def api(request):
 def reply(response):
     """Check all four parts and their relationship to the reply kind."""
     assert response.status_code == 200
-    data = response.json()
+    data = _JSON.validate_json(response.content)
+    assert isinstance(data, dict)
     assert set(data) == {"kind", "text", "sources", "ticket"}
     assert data["kind"] in ("answer", "question", "ticket", "refusal")
     assert isinstance(data["text"], str) and data["text"].strip()
     if data["kind"] == "answer":
         assert isinstance(data["sources"], list) and data["sources"]
         for source in data["sources"]:
+            assert isinstance(source, dict)
+            assert set(source) == {"manual", "section", "page"}
             for key in ("manual", "section"):
                 assert isinstance(source[key], str) and source[key].strip()
             assert type(source["page"]) is int and source["page"] > 0
     else:
         assert data["sources"] == []
     if data["kind"] == "ticket":
+        assert isinstance(data["ticket"], str)
         assert re.fullmatch("[0-9]{8}", data["ticket"])
     else:
         assert data["ticket"] is None
