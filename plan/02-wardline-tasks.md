@@ -168,9 +168,9 @@ Throwaway tests on this computer, 25 December 2026:
 | `ticket_status` of 00009999, then of "abc" | Nothing. WardBook is never asked about "abc" |
 | A wrong token, a stopped WardBook, and a server that never replies, with a limit of 1 second | `WardBookDown` each time. The log has no token and no name |
 
-- [ ] Write the tests and see them fail
-- [ ] Build the link
-- [ ] See the tests pass, then commit "feat: link to WardBook"
+- [x] Write the tests and see them fail
+- [x] Build the link
+- [x] See the tests pass, then commit "feat: link to WardBook"
 
 ## Task 3: The API for the agents
 
