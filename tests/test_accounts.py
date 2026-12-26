@@ -113,7 +113,9 @@ def test_simultaneous_signups(sessions):
         assert session.scalars(select(models.Person)).one().email == "new@example.org"
 
 
-@pytest.mark.parametrize("name", ["", "   ", "a" * 81])
+@pytest.mark.parametrize(
+    "name", ["", "   ", "a" * 81, pytest.param("م" * 10000, id="long")]
+)
 def test_invalid_name(sessions, name):
     """Reject blank and overlong names."""
     with sessions.begin() as session, pytest.raises(access.FieldError) as error:
@@ -123,7 +125,18 @@ def test_invalid_name(sessions, name):
 
 
 @pytest.mark.parametrize(
-    "email", ["mona", "mona@", "@b", "a@@b", "a b@c.example", "a@b\n", "a" * 79 + "@b"]
+    "email",
+    [
+        "",
+        "mona",
+        "mona@",
+        "@b",
+        "a@@b",
+        "a b@c.example",
+        "a@b\n",
+        "a" * 79 + "@b",
+        pytest.param("é" * 10000 + "@b", id="long"),
+    ],
 )
 def test_invalid_email(sessions, email):
     """Require one separator, both parts, no whitespace and at most 80 characters."""
@@ -133,12 +146,48 @@ def test_invalid_email(sessions, email):
     assert error.value.message == "Enter a work email, up to 80 characters."
 
 
-def test_short_password(sessions):
+@pytest.mark.parametrize(
+    "password", ["", "1234567", "م" * 7], ids=["empty", "seven", "arabic"]
+)
+def test_short_password(sessions, password):
     """Reject passwords below eight characters."""
     with sessions.begin() as session, pytest.raises(access.FieldError) as error:
-        access.add_person(session, **(MONA | {"password": "1234567"}))
+        access.add_person(session, **(MONA | {"password": password}))
     assert error.value.field == "password"
     assert error.value.message == "Use at least 8 characters."
+
+
+def test_repeated_signup_preserves_account(sessions):
+    """Reject case variants across sessions without replacing the original account."""
+    original = MONA | {"name": "Élodie عادل", "email": "Élodie@nilecrest.example"}
+    del original["version"]
+    with sessions.begin() as session:
+        person_id = access.add_person(session, **original).id
+
+    for email in (original["email"].lower(), original["email"].upper()):
+        retry = MONA | {"email": email, "password": "different", "product": "RIS"}
+        with sessions.begin() as session, pytest.raises(access.FieldError) as error:
+            access.add_person(session, **retry)
+        assert error.value.field == "email"
+        assert error.value.message == "This email already has an account."
+
+    with sessions() as session:
+        person = access.check_password(session, original["email"].lower(), "practice")
+        assert person.id == person_id
+        assert person.name == original["name"]
+        assert person.email == original["email"]
+        assert person.product == "PACS"
+        assert not person.version
+
+
+def test_long_password(sessions):
+    """Require the last character of a long password on every sign-in."""
+    password = "مé" * 5000
+    with sessions.begin() as session:
+        person_id = access.add_person(session, **(MONA | {"password": password})).id
+    with sessions() as session:
+        assert access.check_password(session, MONA["email"], password[:-1]) is None
+        assert access.check_password(session, MONA["email"], password).id == person_id
 
 
 def test_sign_in_ignores_email_case(sessions):
@@ -155,8 +204,13 @@ def test_sign_in_ignores_email_case(sessions):
 
 @pytest.mark.parametrize(
     "email,password",
-    [(MONA["email"], "incorrect"), ("unknown@example.org", "practice")],
-    ids=["wrong-password", "unknown-email"],
+    [
+        (MONA["email"], "incorrect"),
+        ("unknown@example.org", "practice"),
+        (MONA["email"], ""),
+        ("", "practice"),
+    ],
+    ids=["wrong-password", "unknown-email", "empty-password", "empty-email"],
 )
 def test_failed_sign_in_verifies_once(sessions, monkeypatch, email, password):
     """Count real Argon2 checks for both ways a sign-in can fail."""
