@@ -46,7 +46,7 @@ def wardline(app, replies, uploads):
     @app.middleware("http")
     async def inspect_upload(request, call_next):
         """Capture only message forms."""
-        if request.url.path == "/chat/messages":
+        if request.url.path == "/chat/messages" or request.url.path.endswith("/again"):
             uploads.append(await request.body())
         return await call_next(request)
 
@@ -490,3 +490,55 @@ async def test_delayed_confirmation(page, action):
     await expect(frame.get_by_text(result[action])).to_be_visible()
     await expect(frame.get_by_role("alert")).to_be_hidden()
     await expect(frame.get_by_alt_text("Your screenshot")).to_be_hidden()
+
+
+async def test_jpeg_at_limit(page, uploads):
+    """Send the largest allowed JPEG and repeat the same multilingual message."""
+    frame = await enter(page)
+    data = await page.evaluate(
+        "() => document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]"
+    )
+    jpeg = b64decode(data).ljust(10 * 1024**2, b"\0")
+    file = {"name": "écran-صورة.jpg", "mimeType": "image/jpeg", "buffer": jpeg}
+    picker = frame.locator("input[type=file]")
+    await picker.set_input_files(file | {"buffer": jpeg + b"x"})
+    await expect(frame.get_by_role("alert")).to_have_text(LARGE)
+    assert not uploads
+    await picker.set_input_files(file)
+    await expect(frame.get_by_alt_text("Your screenshot")).to_have_js_property(
+        "naturalWidth", 300
+    )
+    text = "éمرحبا" * 1666 + "صورة"
+    for count in (1, 2):
+        await ask(frame, text)
+        await expect(frame.get_by_text("رد تجريبي")).to_have_count(count)
+        await expect(frame.locator(".shot")).to_have_count(1)
+    first, second = uploads
+    assert b'filename="screenshot.jpg"' in first and jpeg in first
+    assert file["name"].encode() not in first
+    assert b"filename=" not in second
+    await expect(frame.locator(".me p")).to_have_text([text, text])
+
+
+async def test_retry_keeps_images_separate(page, uploads):
+    """Retry the failed picture while a different picture is ready to send."""
+    frame = await enter(page)
+    await choose(page, frame)
+    await ask(frame, "busy")
+    await expect(frame.get_by_text("Send again")).to_be_visible()
+    draft = FILE | {"buffer": PNG + b"draft-pixels"}
+    await frame.locator("input[type=file]").set_input_files(draft)
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_visible()
+    await frame.get_by_role("textbox").fill("résumé")
+    async with page.expect_response("**/again"):
+        await key(page, frame, "Send again")
+    body = uploads[-1]
+    assert FILE["buffer"] in body and draft["buffer"] not in body
+    await expect(frame.locator(".them")).to_have_count(1)
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_visible()
+    await expect(frame.get_by_role("textbox")).to_have_value("résumé")
+    async with page.expect_response("**/chat/messages"):
+        await key(page, frame, "Send")
+    body = uploads[-1]
+    assert draft["buffer"] in body and FILE["buffer"] not in body
+    await expect(frame.locator(".them")).to_have_count(2)
