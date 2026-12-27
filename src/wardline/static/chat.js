@@ -8,12 +8,20 @@ const error = form.querySelector('[role=alert]');
 const clock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
 let submitting = false;
 let pending = '';
+let attempt = null;
+
+function confirmed() {
+  if (box.value === attempt.text) box.value = '';
+  attempt = null;
+  error.hidden = true;
+}
 
 function refresh() {
   for (const time of log.querySelectorAll('time:empty')) {
     time.textContent = clock.format(new Date(time.dateTime));
   }
   typing.hidden = !log.querySelector('[data-state=waiting]');
+  if (attempt && document.getElementById('m-' + attempt.id)) confirmed();
   if (pending && document.getElementById('m-' + pending)) pending = '';
   send.disabled = submitting || !!pending || !typing.hidden;
   log.scrollTop = log.scrollHeight;
@@ -67,19 +75,23 @@ form.onsubmit = async event => {
   submitting = send.disabled = true;
   error.hidden = true;
   const text = box.value;
-  const id = crypto.getRandomValues(new Uint8Array(16)).toHex();
+  if (attempt?.text !== text) {
+    attempt = { text, id: crypto.getRandomValues(new Uint8Array(16)).toHex() };
+  }
+  const { id } = attempt;
   const body = new URLSearchParams({ chat_id: chat.dataset.chat, message_id: id, text });
   try {
     const response = await fetch('/chat/messages', { method: 'POST', body });
     if (response.status === 401) top.location.href = '/sign-in';
     else if (response.ok) {
       pending = id;
-      if (box.value === text) box.value = '';
+      if (attempt) confirmed();
     } else {
       error.textContent = await response.text();
       error.hidden = false;
     }
   } catch {
+    if (!attempt) return;
     error.textContent = 'Not saved. Try again in a moment.';
     error.hidden = false;
   } finally {
