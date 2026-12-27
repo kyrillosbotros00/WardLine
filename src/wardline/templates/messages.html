@@ -1,0 +1,29 @@
+{% for message in update.messages %}
+  {% set mine = message.kind in ("message", "request") %}
+  {% set failed = message.state in ("busy", "limit", "unreachable") %}
+  <li id="m-{{ message.id }}" class="said {{ 'me' if mine else 'them' }}{% if failed %} failed{% endif %}"
+      data-state="{{ message.state or '' }}" data-kind="{{ message.kind }}">
+    <p dir="auto">{{ message.text }}</p>
+    {% if mine %}
+      <small><time datetime="{{ message.created.isoformat() }}Z"></time></small>
+    {% endif %}
+    {% if message.sources %}
+      <ul>
+        {% for source in message.sources %}
+          <li dir="auto">Source: {{ source.manual }}, {{ source.section }}, page {{ source.page }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if failed %}
+      <span class="why">
+        {% if message.state == "busy" %}
+          Not sent. Support is busy. Try again in {{ message.seconds }} seconds.
+        {% elif message.state == "limit" %}
+          Not sent. Your hospital has sent many messages. Try again in {{ message.seconds }} seconds.
+        {% else %}
+          No reply. Support can't be reached right now.
+        {% endif %}
+      </span>
+    {% endif %}
+  </li>
+{% endfor %}
