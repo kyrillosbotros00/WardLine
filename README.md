@@ -10,7 +10,7 @@ Set `WARDBOOK_URL` to a demo WardBook and `WARDBOOK_TOKEN` to its `live-chat` to
 
 Run `uv run wardline serve` and open [Sign up](http://localhost:8002/sign-up). Choose a customer, branch and product. If an installation disappears during sign-up, choose an available replacement before submitting again. Open **About** under your name to see the version. Choose **Live chat** in the same menu to ask a question.
 
-For practice replies, run `uv run wardline practice` in another terminal with the same `AGENTS_TOKEN`. Press Enter to send or Shift+Enter for a new line. You can type while waiting for a reply. Closing the panel keeps your draft. Reloading restores saved messages when you reopen the chat. **New chat** starts an empty conversation.
+For practice replies, run `uv run wardline practice` in another terminal with the same `AGENTS_TOKEN`. Press Enter to send or Shift+Enter for a new line. You can type while waiting for a reply. Closing the panel keeps your draft. After a reload, choose **Live chat** to reopen the last conversation you started or wrote in. **New chat** starts an empty conversation. If the connection drops, retry the unchanged message to avoid sending it twice.
 
 WardLine reads customer profiles, installed products and ticket status through WardBook’s MCP endpoint. The tests start their own WardBook with demo data on a free local port. The pinned WardBook package is only needed for development.
 

@@ -132,10 +132,17 @@ class Chats:
     async def latest(self, person_id, *, fresh=False):
         """Open the last chat, creating an empty one if needed."""
         with self._write() as db:
+            last_input = (
+                select(func.max(Message.created))
+                .where(
+                    Message.chat_id == Chat.id, Message.kind.in_(("message", "request"))
+                )
+                .scalar_subquery()
+            )
             chat = db.scalar(
                 select(Chat)
                 .where(Chat.person_id == person_id)
-                .order_by(Chat.started.desc())
+                .order_by(func.coalesce(last_input, Chat.started).desc())
                 .limit(1)
             )
             if not chat or (
