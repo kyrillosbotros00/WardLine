@@ -1,0 +1,492 @@
+"""Chrome checks for attachments, feedback and ticket follow-up."""
+
+import asyncio
+import logging
+import os
+from base64 import b64decode
+
+import pytest
+import test_chat_page as chat_page
+from conftest import serving
+from playwright.async_api import expect
+from sqlalchemy import select
+from test_chat_page import ACCOUNT, ask, open_chat, register
+from wardbook.models import Case
+from wardbook.records import update_case
+
+from wardline.agents_link import Agents
+from wardline.practice import create_app
+
+pytestmark = pytest.mark.anyio
+replies = chat_page.replies
+THANKS = "Thanks. That's noted."
+OFFLINE = "No reply. Support can't be reached right now."
+INVALID = "Add a PNG or JPEG image."
+LARGE = "The screenshot is larger than 10 MB."
+PNG = b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
+FILE = {
+    "name": "private.png",
+    "mimeType": "image/png",
+    "buffer": PNG + b"private-pixels",
+}
+
+
+@pytest.fixture
+def uploads():
+    """Keep the browser uploads for the duration of one test."""
+    return []
+
+
+@pytest.fixture
+def wardline(app, replies, uploads):
+    """Observe the actual multipart bytes at the HTTP boundary."""
+
+    @app.middleware("http")
+    async def inspect_upload(request, call_next):
+        """Capture only message forms."""
+        if request.url.path == "/chat/messages":
+            uploads.append(await request.body())
+        return await call_next(request)
+
+    with serving(
+        app, timeout_graceful_shutdown=1, access_log=False, log_config=None
+    ) as url:
+        yield url
+
+
+async def enter(page, product="PACS"):
+    """Open a real account in the product frame."""
+    await page.goto("/sign-in")
+    await register(page, await page.evaluate("location.origin"), product=product)
+    await page.goto("/")
+    return await open_chat(page)
+
+
+async def key(page, frame, name):
+    """Reach an enabled button by keyboard and check its visible focus ring."""
+    button = frame.get_by_role("button", name=name, exact=True).last
+    await expect(button).to_be_enabled()
+    for _ in range(30):
+        await page.keyboard.press("Tab")
+        if await button.evaluate("b => b.matches(':focus-visible')"):
+            assert await button.evaluate(
+                "b => parseFloat(getComputedStyle(b).outlineWidth) > 0"
+            )
+            await page.keyboard.press("Enter")
+            return
+    pytest.fail(f"Cannot tab to {name}")
+
+
+async def check(frame):
+    """Measure rendered foregrounds against the nearest opaque background."""
+    failures = await frame.locator("main").evaluate(r"""
+    root => {
+      const channels = rgb => rgb.match(/\d+/g).slice(0,3).map(Number);
+      function light(rgb) {
+        const values = rgb.map(n => n/255)
+          .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
+        return .2126*values[0] + .7152*values[1] + .0722*values[2] + .05;
+      }
+      const bad = [];
+      for (const el of root.querySelectorAll('*')) {
+        if (!el.getClientRects().length || el.disabled) continue;
+        if (!el.placeholder && ![...el.childNodes].some(n => n.nodeType===3 && n.data.trim())) continue;
+        let parent = el;
+        while (getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)') parent = parent.parentElement;
+        const bg = channels(getComputedStyle(parent).backgroundColor);
+        for (const pseudo of el.placeholder ? [null, '::placeholder'] : [null]) {
+          const style = getComputedStyle(el, pseudo);
+          const ink = channels(style.color).map((c,i) => c*style.opacity + bg[i]*(1-style.opacity));
+          const ratio = light(ink)/light(bg);
+          if (Math.max(ratio,1/ratio)<4.5) bad.push(el.outerHTML);
+        }
+      }
+      return bad;
+    }""")
+    assert not failures
+    for version in ("5.0.3.1123", "5.1.0.96"):
+        await expect(frame.locator("main")).not_to_contain_text(version)
+
+
+async def choose(page, frame):
+    """Use the actual file chooser."""
+    async with page.expect_file_chooser() as dialog:
+        await key(page, frame, "Add a screenshot")
+    await (await dialog.value).set_files(FILE)
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_visible()
+
+
+@pytest.mark.parametrize("product", ["PACS", "RIS"])
+async def test_picture(page, database, caplog, product, uploads):
+    """Replace images, reject invalid choices and send with or without text."""
+    frame = await enter(page, product)
+    box = frame.get_by_role("textbox")
+    await box.fill("Écran مرحبا")
+    picture = frame.get_by_alt_text("Your screenshot")
+    for event, width in [("paste", 20), ("drop", 40)]:
+        await box.evaluate(
+            """async (box, [type, width]) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          const file = await new Promise(resolve => canvas.toBlob(resolve));
+          const data = new DataTransfer();
+          data.items.add(new File([file], 'private.png', {type:'image/png'}));
+          box.dispatchEvent(type === 'paste'
+            ? new ClipboardEvent(type, {clipboardData:data,bubbles:true})
+            : new DragEvent(type, {dataTransfer:data,bubbles:true}));
+        }""",
+            [event, width],
+        )
+        await expect(picture).to_have_js_property("naturalWidth", width)
+    await choose(page, frame)
+    await expect(picture).to_have_js_property("naturalWidth", 1)
+    await frame.locator("input[type=file]").set_input_files(
+        FILE | {"buffer": b"GIF89a"}
+    )
+    await expect(frame.get_by_role("alert")).to_have_text(INVALID)
+    await expect(picture).to_be_visible()
+    await check(frame)
+    await key(page, frame, "Remove")
+    await expect(picture).to_be_hidden()
+    for file, reason in [
+        (FILE | {"mimeType": "image/gif", "buffer": b"GIF89a"}, INVALID),
+        (FILE | {"buffer": b"GIF89a"}, INVALID),
+        (FILE | {"buffer": PNG.ljust(12 * 1024**2, b"x")}, LARGE),
+    ]:
+        await frame.locator("input[type=file]").set_input_files(file)
+        await expect(frame.get_by_role("alert")).to_have_text(reason)
+        await expect(box).to_have_value("Écran مرحبا")
+        await expect(picture).to_be_hidden()
+        await check(frame)
+    await expect(frame.locator(".me")).to_have_count(0)
+    caplog.set_level(logging.DEBUG)
+    for count in (1, 2):
+        await choose(page, frame)
+        assert await page.evaluate("!localStorage.length && !sessionStorage.length")
+        async with page.expect_response("**/chat/messages"):
+            await key(page, frame, "Send")
+        body = uploads.pop()
+        assert b"private.png" not in body and FILE["buffer"] in body
+        await expect(frame.get_by_text("Did this help?")).to_have_count(count)
+        await expect(frame.get_by_text("Screenshot sent, not saved")).to_have_count(
+            count
+        )
+        await expect(picture).to_be_hidden()
+        await check(frame)
+    await expect(frame.locator(".me p")).to_have_text(["Écran مرحبا", "Screenshot"])
+    for path in database.parent.iterdir():
+        assert b"private-pixels" not in path.read_bytes()
+    for private in (
+        "private.png",
+        "private-pixels",
+        "Écran",
+        ACCOUNT["name"],
+        ACCOUNT["email"],
+        os.environ["WARDBOOK_TOKEN"],
+        "Bearer practice",
+    ):
+        assert private not in caplog.text
+
+
+@pytest.mark.parametrize("product", ["PACS", "RIS"])
+async def test_retries(page, product, replies):
+    """Retry in place without taking the next draft or sending during a turn."""
+    frame = await enter(page, product)
+    for count, (question, reason) in enumerate(
+        [
+            (
+                "What is the limit?",
+                "Not sent. Your hospital has sent many messages. Try again in 60 seconds.",
+            ),
+            (
+                "Is the archive busy?",
+                "Not sent. Support is busy. Try again in 5 seconds.",
+            ),
+        ],
+        1,
+    ):
+        if count == 1:
+            await choose(page, frame)
+        await ask(frame, question)
+        await expect(frame.get_by_text(reason)).to_be_visible()
+        await check(frame)
+        if count == 2:
+            await choose(page, frame)
+        await key(page, frame, "Send again")
+        await expect(frame.locator(".them")).to_have_count(count)
+        await expect(frame.locator(".me")).to_have_count(count)
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_visible()
+    await key(page, frame, "No")
+    await expect(frame.get_by_text("Open ticket")).to_be_visible()
+    await ask(frame, "busy")
+    await expect(frame.get_by_text("Send again")).to_be_visible()
+    replies.clear()
+    await ask(frame, "waiting")
+    await expect(frame.get_by_text("Support is typing")).to_be_visible()
+    for name in ("Open ticket", "Send again"):
+        await expect(frame.get_by_text(name)).to_be_disabled()
+    await check(frame)
+    replies.set()
+    await expect(frame.get_by_text("Open ticket")).to_be_enabled()
+    await page.reload()
+    frame = await open_chat(page)
+    await key(page, frame, "Send again")
+    await expect(frame.get_by_role("alert")).to_have_text(
+        "Add the screenshot again, then press Send again."
+    )
+    await check(frame)
+    await choose(page, frame)
+    await frame.get_by_role("textbox").fill("next")
+    await key(page, frame, "Send again")
+    await expect(frame.locator(".them")).to_have_count(4)
+    await expect(frame.get_by_role("textbox")).to_have_value("next")
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_hidden()
+
+
+@pytest.mark.parametrize("product", ["PACS", "RIS"])
+async def test_feedback(page, product):
+    """Both tabs and a reload agree on Yes and declining a ticket."""
+    frame = await enter(page, product)
+    other = await page.context.new_page()
+    await other.goto("/chat")
+    await ask(frame, "first")
+    await key(page, frame, "Yes")
+    for tab in (frame, other):
+        await expect(tab.get_by_text(THANKS)).to_be_visible()
+    await other.reload()
+    await expect(other.get_by_text(THANKS)).to_be_visible()
+    await check(frame)
+    await ask(frame, "second")
+    await key(page, frame, "No")
+    await key(page, frame, "No, thanks")
+    for tab in (frame, other):
+        await expect(tab.get_by_text(THANKS)).to_have_count(2)
+        await expect(tab.get_by_text("00001001")).to_have_count(0)
+    await check(frame)
+
+
+@pytest.mark.parametrize("product", ["PACS", "RIS"])
+async def test_ticket(page, product, wardbook, stop_book, caplog):
+    """Refresh the ticket from MCP on reopen and retire every old action."""
+    frame = await enter(page, product)
+    caplog.set_level(logging.DEBUG)
+    await ask(frame, "private question")
+    await key(page, frame, "No")
+    await expect(frame.get_by_text("Open a ticket for an engineer?")).to_be_visible()
+    await check(frame)
+    await key(page, frame, "Open ticket")
+    current = frame.locator('[aria-current="step"]')
+    number = frame.get_by_text("00001001")
+    await expect(current).to_have_text("Open")
+    await expect(frame.locator(".track li")).to_have_text(
+        ["Open", "In progress", "Closed"]
+    )
+    assert await current.evaluate("""el => {
+        const active = getComputedStyle(el);
+        const later = getComputedStyle(el.nextElementSibling);
+        return +active.fontWeight > +later.fontWeight && +active.opacity > +later.opacity;
+    }""")
+    await expect(number).to_be_visible()
+    await expect(frame.get_by_text(THANKS)).to_be_visible()
+    await expect(
+        frame.get_by_text("Open a ticket for an engineer.", exact=True)
+    ).to_have_count(1)
+    await check(frame)
+    for status in ("In progress", "Closed", None):
+        if status:
+            with wardbook.begin() as db:
+                case = db.scalar(select(Case).where(Case.CaseNumber == "00001001"))
+                update_case(
+                    db, case, status, case.Type, "Fixed" if status == "Closed" else None
+                )
+        else:
+            stop_book.close()
+        await key(page, frame, "Close live chat")
+        await expect(page.locator("iframe")).to_be_hidden()
+        await page.keyboard.press("Enter")
+        await page.keyboard.press("Tab")
+        await page.keyboard.press("Enter")
+        if status:
+            await expect(current).to_have_text(status)
+        else:
+            await expect(frame.get_by_text("Closed")).to_have_count(0)
+        await expect(number).to_be_visible()
+        await expect(frame.get_by_text("Start a new chat")).to_be_focused()
+        await check(frame)
+    await key(page, frame, "Start a new chat")
+    await expect(frame.get_by_role("textbox")).to_be_focused()
+    await expect(frame.locator(".said")).to_have_count(0)
+    await check(frame)
+    await ask(frame, "busy")
+    await expect(frame.get_by_text("Send again")).to_be_visible()
+    await ask(frame, "question")
+    await expect(frame.get_by_text("Did this help?")).to_be_visible()
+    await ask(frame, "We have a problem")
+    await expect(current).to_have_text("Open")
+    await expect(number).to_be_visible()
+    await expect(frame.get_by_role("textbox")).to_have_count(0)
+    await expect(frame.get_by_text("Did this help?")).to_have_count(0)
+    await expect(frame.locator(".said button")).to_have_count(0)
+    await expect(frame.get_by_text("busy", exact=True)).to_be_visible()
+    await check(frame)
+    for private in (
+        "private question",
+        ACCOUNT["name"],
+        ACCOUNT["email"],
+        os.environ["WARDBOOK_TOKEN"],
+        "Bearer practice",
+    ):
+        assert private not in caplog.text
+
+
+@pytest.mark.parametrize("product", ["PACS", "RIS"])
+async def test_outage(page, product, app):
+    """Keep choices available on failed ratings and retry a ticket only once."""
+    frame = await enter(page, product)
+    with serving(create_app("practice", 0)) as url:
+        app.state.chats.agents = Agents(url, "practice")
+    await ask(frame, "help")
+    await expect(frame.get_by_text(OFFLINE)).to_be_visible()
+    await check(frame)
+    with serving(create_app("practice", 0)) as url:
+        app.state.chats.agents = Agents(url, "practice")
+        await key(page, frame, "Send again")
+        await expect(frame.get_by_text("Did this help?")).to_be_visible()
+    await key(page, frame, "Yes")
+    await expect(frame.get_by_role("alert")).to_have_text(
+        "Not saved. Try again in a moment."
+    )
+    await check(frame)
+    with serving(create_app("practice", 0)) as url:
+        app.state.chats.agents = Agents(url, "practice")
+        await key(page, frame, "No")
+        await expect(frame.get_by_text("Open ticket")).to_be_visible()
+    await key(page, frame, "Open ticket")
+    await expect(frame.get_by_text(OFFLINE)).to_be_visible()
+    await expect(frame.get_by_text(THANKS)).to_be_visible()
+    await check(frame)
+    with serving(create_app("practice", 0)) as url:
+        app.state.chats.agents = Agents(url, "practice")
+        await key(page, frame, "Send again")
+        await expect(frame.get_by_text("00001001")).to_be_visible()
+        await expect(
+            frame.get_by_text("Open a ticket for an engineer.", exact=True)
+        ).to_have_count(1)
+
+
+async def test_resume_retry(page, wardline):
+    """A retry in a second tab can be reopened after New chat elsewhere."""
+    frame = await enter(page)
+    await ask(frame, "busy")
+    await expect(frame.get_by_text("Not sent. Support is busy.")).to_be_visible()
+    await page.request.post("/chat/new", headers={"Origin": wardline})
+    mid = (await frame.locator(".me").get_attribute("id"))[2:]
+    response = await page.request.post(
+        f"/chat/messages/{mid}/again", headers={"Origin": wardline}
+    )
+    assert response.status == 204
+    await expect(frame.locator(".them")).to_have_count(1)
+    await page.reload()
+    frame = await open_chat(page)
+    await expect(frame.locator(".me p")).to_have_text("busy")
+
+
+async def lose_response(frame):
+    """Discard the next response after Chrome has sent the actual bytes."""
+    await frame.locator("main").evaluate("""() => {
+          const send = window.fetch;
+          window.fetch = async (...args) => {
+            window.fetch = send;
+            await send(...args);
+            throw new TypeError("Lost response");
+          };
+        }""")
+
+
+async def test_lost_picture_response(page):
+    """Repeat an unconfirmed upload without duplicating the turn."""
+    release = asyncio.Event()
+
+    async def delay(route):
+        """Delay live confirmation independently of the POST."""
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/chat/events?*", delay, times=1)
+    try:
+        frame = await enter(page)
+        await choose(page, frame)
+        await lose_response(frame)
+        await ask(frame, "photo")
+        await expect(frame.get_by_role("alert")).to_be_visible()
+        await expect(frame.get_by_alt_text("Your screenshot")).to_be_visible()
+        async with page.expect_response("**/chat/messages"):
+            await key(page, frame, "Send")
+    finally:
+        release.set()
+    await expect(frame.locator(".them")).to_have_count(1)
+    await expect(frame.locator(".me p")).to_have_text(["photo"])
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_hidden()
+
+
+async def test_stale_choices(page, wardline):
+    """A stale decline or conflicting rating cannot overwrite the first choice."""
+    frame = await enter(page)
+    await ask(frame, "first")
+    await expect(frame.locator(".them")).to_have_count(1)
+    mid = (await frame.locator(".them").get_attribute("id"))[2:]
+    path = f"/chat/messages/{mid}/rating"
+    for rating, status in [
+        ("no", 204),
+        ("yes", 204),
+        ("declined", 204),
+        ("declined", 404),
+    ]:
+        response = await page.request.post(
+            path, headers={"Origin": wardline}, form={"rating": rating}
+        )
+        assert response.status == status
+    await expect(frame.get_by_text(THANKS)).to_be_visible()
+    await page.reload()
+    frame = await open_chat(page)
+    await expect(frame.get_by_text(THANKS)).to_be_visible()
+
+
+@pytest.mark.parametrize("action", ["Yes", "Send again", "Open ticket"])
+async def test_delayed_confirmation(page, action):
+    """A live confirmation clears a lost POST warning and consumes a retry image."""
+    frame = await enter(page)
+    if action == "Send again":
+        await choose(page, frame)
+        await ask(frame, "busy")
+        await expect(frame.get_by_text(action)).to_be_visible()
+    else:
+        await ask(frame, "help")
+        await expect(frame.get_by_text("Did this help?")).to_be_visible()
+        if action == "Open ticket":
+            await key(page, frame, "No")
+            await expect(frame.get_by_text(action)).to_be_visible()
+    await page.reload()
+    release = asyncio.Event()
+
+    async def delay(route):
+        """Deliver the live update only after the warning."""
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/chat/events?*", delay, times=1)
+    try:
+        frame = await open_chat(page)
+        if action == "Send again":
+            await choose(page, frame)
+        await lose_response(frame)
+        await key(page, frame, action)
+        await expect(frame.get_by_role("alert")).to_be_visible()
+    finally:
+        release.set()
+    result = {"Yes": THANKS, "Send again": "Did this help?", "Open ticket": "00001001"}
+    await expect(frame.get_by_text(result[action])).to_be_visible()
+    await expect(frame.get_by_role("alert")).to_be_hidden()
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_hidden()

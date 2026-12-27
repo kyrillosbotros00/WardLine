@@ -12,6 +12,10 @@ Run `uv run wardline serve` and open [Sign up](http://localhost:8002/sign-up). C
 
 For practice replies, run `uv run wardline practice` in another terminal with the same `AGENTS_TOKEN`. Press Enter to send or Shift+Enter for a new line. You can type while waiting for a reply. Closing the panel keeps your draft. After a reload, choose **Live chat** to reopen the last conversation you started or wrote in. **New chat** starts an empty conversation. If the connection drops, retry the unchanged message to avoid sending it twice.
 
+Paste, drop or choose one PNG or JPEG up to 10 MB. Leave out patient names. WardLine forwards the screenshot without its original filename. The tab keeps it in memory for **Send again**. After a reload, attach it again before retrying.
+
+Choose **Yes** or **No** under an answer. After **No**, choose **Open ticket** or **No, thanks**. A ticket ends the chat. Reopen **Live chat** to refresh its status from WardBook, or choose **Start a new chat**.
+
 WardLine reads customer profiles, installed products and ticket status through WardBook’s MCP endpoint. The tests start their own WardBook with demo data on a free local port. The pinned WardBook package is only needed for development.
 
 ## Try the agents’ API

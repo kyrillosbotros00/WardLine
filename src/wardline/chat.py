@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import NamedTuple
 from weakref import WeakValueDictionary
 
@@ -221,6 +222,7 @@ class Chats:
                 raise NotFound
             _image(screenshot)
             row.state, row.seconds = "waiting", None
+            row.created = datetime.now(UTC)
             _changed(db, row)
         self._schedule(person_id, row, screenshot)
 

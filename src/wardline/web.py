@@ -200,7 +200,7 @@ def create_app(folder: Path, wardbook: WardBook, agents: Agents, lifetime=12 * 3
         response.headers["X-Frame-Options"] = "SAMEORIGIN" if chat else "DENY"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'none'; style-src 'self'; script-src 'self'; "
+            "default-src 'none'; img-src blob:; style-src 'self'; script-src 'self'; "
             "form-action 'self'; frame-src 'self'; connect-src 'self'; "
             f"frame-ancestors {ancestors}; base-uri 'none'"
         )
@@ -357,8 +357,14 @@ async def chat_page(request: Request):
     chats = request.app.state.chats
     chat = await chats.latest(person.id)
     update = await chats.read(person.id, chat.id)
+    status = None
+    if update.chat.ticket:
+        try:
+            status = await request.app.state.wardbook.ticket_status(update.chat.ticket)
+        except WardBookDown:
+            pass
     return templates.TemplateResponse(
-        request, "chat.html", {"person": person, "update": update}
+        request, "chat.html", {"person": person, "update": update, "status": status}
     )
 
 
@@ -422,6 +428,26 @@ async def retry(request: Request, message_id: str):
     return Response(status_code=204)
 
 
+@pages.post("/chat/messages/{answer_id}/rating")
+async def rate(request: Request, answer_id: str):
+    """Let the live event show the choice accepted across all tabs."""
+    fields, _ = await read_form(request)
+    await request.app.state.chats.rate(
+        request.state.person.id, answer_id, fields.get("rating", "")
+    )
+    return Response(status_code=204)
+
+
+@pages.post("/chat/messages/{answer_id}/ticket")
+async def ticket(request: Request, answer_id: str):
+    """Save a retryable escalation for an answer that did not help."""
+    fields, _ = await read_form(request)
+    await request.app.state.chats.request_ticket(
+        request.state.person.id, answer_id, fields.get("message_id", "")
+    )
+    return Response(status_code=204)
+
+
 async def subscription(request: Request, chat_id: str, after: str = "0"):
     """Check login, ownership and the SQLite cursor before sending headers."""
     if not request.state.person:
@@ -445,7 +471,8 @@ async def events(request: Request, update: Annotated[Update, Depends(subscriptio
     while state.logins.get(key, (None, 0))[1] > monotonic():
         if update.messages:
             yield ServerSentEvent(
-                id=str(update.change), data=template.render(update=update)
+                id=str(update.change),
+                data=template.render(update=update, status="Open"),
             )
         try:
             async with asyncio.timeout(0.5):
