@@ -542,3 +542,187 @@ async def test_retry_keeps_images_separate(page, uploads):
     body = uploads[-1]
     assert draft["buffer"] in body and FILE["buffer"] not in body
     await expect(frame.locator(".them")).to_have_count(2)
+
+
+async def pause_updates(page):
+    """Hold this tab's next live connection until explicitly released."""
+    release = asyncio.Event()
+
+    async def delay(route):
+        """Keep the HTTP responses independent of live delivery."""
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/chat/events?*", delay, times=1)
+    return release
+
+
+async def observe_post(tab, hold=False):
+    """Signal after the browser handles a real POST, optionally delaying its return."""
+    await tab.locator("main").evaluate(
+        """(_, hold) => {
+        const send = window.fetch;
+        const gate = new Promise(resolve => window.releasePost = resolve);
+        window.fetch = async (...args) => {
+            window.fetch = send;
+            const response = await send(...args);
+            const status = response.status;
+            if (hold) await gate;
+            setTimeout(() => document.body.dataset.post = status, 0);
+            return response;
+        };
+    }""",
+        hold,
+    )
+
+
+@pytest.mark.parametrize("action", ["Send again", "Open ticket"])
+async def test_accepted_before_live(page, replies, action):
+    """A 204 must not unlock a second turn before live delivery."""
+    frame = await enter(page)
+    await ask(frame, "help")
+    await frame.get_by_text("No", exact=True).click()
+    await expect(frame.get_by_text("Open ticket")).to_be_visible()
+    await ask(frame, "busy")
+    await expect(frame.get_by_text("Send again")).to_be_visible()
+    await page.reload()
+    release = await pause_updates(page)
+    replies.clear()
+    try:
+        frame = await open_chat(page)
+        await observe_post(frame)
+        await frame.get_by_text(action, exact=True).click()
+        await expect(frame.locator("body")).to_have_attribute("data-post", "204")
+        for name in ("Send", "Send again", "Open ticket"):
+            assert await frame.get_by_role(
+                "button", name=name, exact=True
+            ).is_disabled()
+        await ask(frame, "draft")
+        await expect(frame.get_by_role("textbox")).to_have_value("draft")
+        release.set()
+        await expect(frame.get_by_text("Support is typing")).to_be_visible()
+        await expect(frame.get_by_label("Send", exact=True)).to_be_disabled()
+    finally:
+        release.set()
+        replies.set()
+    if action == "Send again":
+        await expect(frame.get_by_label("Send", exact=True)).to_be_enabled()
+    else:
+        await expect(frame.get_by_text("00001001")).to_be_visible()
+
+
+@pytest.mark.parametrize("order", ["rejected", "live", "lost"])
+async def test_other_retry_preserves_picture(page, replies, order):
+    """Only the winner's picture is consumed, even if the losing POST is lost."""
+    winner = await enter(page)
+    await choose(page, winner)
+    await ask(winner, "busy")
+    await expect(winner.get_by_text("Send again")).to_be_visible()
+    other = await page.context.new_page()
+    release = await pause_updates(other)
+    try:
+        await other.goto("/chat")
+        draft = FILE | {"buffer": PNG + b"other picture"}
+        await other.locator("input[type=file]").set_input_files(draft)
+        image = other.get_by_alt_text("Your screenshot")
+        await expect(image).to_be_visible()
+        await other.get_by_role("textbox").fill("other draft")
+        replies.clear()
+        await winner.get_by_text("Send again").click()
+        await expect(winner.get_by_text("Support is typing")).to_be_visible()
+        if order == "lost":
+            await lose_response(other)
+        else:
+            await observe_post(other, hold=order == "live")
+        async with other.expect_response("**/again") as response:
+            await other.get_by_text("Send again").click()
+        assert (await response.value).status == 400
+        if order != "live":
+            await expect(other.get_by_role("alert")).to_be_visible()
+        release.set()
+        await expect(other.get_by_text("Support is typing")).to_be_visible()
+        if order == "live":
+            await other.evaluate("releasePost()")
+            await expect(other.locator("body")).to_have_attribute("data-post", "400")
+        assert await image.is_visible()
+        await expect(other.get_by_role("textbox")).to_have_value("other draft")
+    finally:
+        release.set()
+        replies.set()
+
+
+@pytest.mark.parametrize("action", ["Send", "Send again"])
+async def test_live_reply_before_post(page, action):
+    """A finished turn permits the next draft even when its HTTP response stalls."""
+    frame = await enter(page)
+    if action == "Send again":
+        await ask(frame, "busy")
+        await expect(frame.get_by_text(action)).to_be_visible()
+    else:
+        await frame.get_by_role("textbox").fill("first")
+    await observe_post(frame, hold=True)
+    try:
+        await frame.get_by_role("button", name=action, exact=True).click()
+        await expect(frame.get_by_text("Did this help?")).to_be_visible()
+        assert await frame.get_by_label("Send", exact=True).is_enabled()
+        await frame.get_by_role("textbox").fill("next")
+    finally:
+        await frame.locator("main").evaluate("() => releasePost()")
+    await expect(frame.locator("body")).to_have_attribute("data-post", "204")
+    await expect(frame.get_by_role("textbox")).to_have_value("next")
+
+
+async def test_retry_twice_before_live(page):
+    """A second refusal must not erase an earlier, unconfirmed successful upload."""
+    frame = await enter(page)
+    await choose(page, frame)
+    await ask(frame, "busy")
+    await expect(frame.get_by_text("Send again")).to_be_visible()
+    await page.reload()
+    release = await pause_updates(page)
+    try:
+        frame = await open_chat(page)
+        await choose(page, frame)
+        await lose_response(frame)
+        await frame.get_by_text("Send again").click()
+        await expect(frame.get_by_role("alert")).to_be_visible()
+        observer = await page.context.new_page()
+        await observer.goto("/chat")
+        await expect(observer.get_by_text("Did this help?")).to_be_visible()
+        async with page.expect_response("**/again") as response:
+            await frame.get_by_text("Send again").click()
+        assert (await response.value).status == 404
+        await expect(frame.get_by_text("Send again")).to_be_enabled()
+    finally:
+        release.set()
+    await expect(frame.get_by_text("Did this help?")).to_be_visible()
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_hidden()
+    await expect(frame.locator(".me")).to_have_count(1)
+
+
+async def test_stale_retry_after_second_failure(page, app):
+    """A delayed tab cannot unknowingly retry a newer failure with its own image."""
+    frame = await enter(page)
+    await choose(page, frame)
+    await ask(frame, "busy")
+    await expect(frame.get_by_text("Send again")).to_be_visible()
+    other = await page.context.new_page()
+    release = await pause_updates(other)
+    try:
+        await other.goto("/chat")
+        await other.locator("input[type=file]").set_input_files(
+            FILE | {"buffer": PNG + b"draft"}
+        )
+        await expect(other.get_by_alt_text("Your screenshot")).to_be_visible()
+        with serving(create_app("practice", 0)) as url:
+            app.state.chats.agents = Agents(url, "practice")
+        await frame.get_by_text("Send again").click()
+        await expect(frame.get_by_text(OFFLINE)).to_be_visible()
+        async with other.expect_response("**/again") as response:
+            await other.get_by_text("Send again").click()
+        assert (await response.value).status == 404
+    finally:
+        release.set()
+    await expect(other.get_by_text(OFFLINE)).to_be_visible()
+    await expect(other.get_by_alt_text("Your screenshot")).to_be_visible()
+    await expect(other.get_by_text("Send again")).to_be_enabled()
