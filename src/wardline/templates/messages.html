@@ -3,8 +3,9 @@
   {% set failed = message.state in ("busy", "limit", "unreachable") %}
   <li id="m-{{ message.id }}" class="said {{ 'me' if mine else 'them' }}{% if failed %} failed{% endif %}"
       data-state="{{ message.state or '' }}" data-kind="{{ message.kind }}">
-    <p dir="auto">{{ message.text }}</p>
+    <p dir="auto">{{ message.text or "Screenshot" }}</p>
     {% if mine %}
+      {% if message.screenshot %}<small class="shot">Screenshot sent, not saved</small>{% endif %}
       <small><time datetime="{{ message.created.isoformat() }}Z"></time></small>
     {% endif %}
     {% if message.sources %}
@@ -15,15 +16,47 @@
       </ul>
     {% endif %}
     {% if failed %}
-      <span class="why">
-        {% if message.state == "busy" %}
-          Not sent. Support is busy. Try again in {{ message.seconds }} seconds.
-        {% elif message.state == "limit" %}
-          Not sent. Your hospital has sent many messages. Try again in {{ message.seconds }} seconds.
-        {% else %}
-          No reply. Support can't be reached right now.
-        {% endif %}
-      </span>
+      <div class="asks">
+        <span class="why">
+          {% if message.state == "busy" %}
+            Not sent. Support is busy. Try again in {{ message.seconds }} seconds.
+          {% elif message.state == "limit" %}
+            Not sent. Your hospital has sent many messages. Try again in {{ message.seconds }} seconds.
+          {% else %}
+            No reply. Support can't be reached right now.
+          {% endif %}
+        </span>
+        {% if not update.chat.ticket %}<button class="plain" value="again">Send again</button>{% endif %}
+      </div>
+    {% elif message.kind == "answer" %}
+      {% if message.rating in ("yes", "declined", "ticket") %}
+        <div class="asks">Thanks. That's noted.</div>
+      {% elif not update.chat.ticket %}
+        <div class="asks">
+          {% if message.rating == "no" %}
+            Open a ticket for an engineer?
+            <button class="main" value="ticket">Open ticket</button>
+            <button class="plain" value="declined">No, thanks</button>
+          {% else %}
+            Did this help?
+            <button class="plain" value="yes">Yes</button>
+            <button class="plain" value="no">No</button>
+          {% endif %}
+        </div>
+      {% endif %}
     {% endif %}
   </li>
+  {% if message.kind == "ticket" %}
+    <li class="stub" id="stub">
+      <div class="top">Ticket<b>{{ update.chat.ticket }}</b></div>
+      {% if status %}
+        <ol class="track">
+          {% for step in ("Open", "In progress", "Closed") %}
+            <li{% if status == step %} aria-current="step"{% endif %}>{{ step }}</li>
+          {% endfor %}
+        </ol>
+      {% endif %}
+    </li>
+    <li id="restart"><button class="main" form="new-chat">Start a new chat</button></li>
+  {% endif %}
 {% endfor %}

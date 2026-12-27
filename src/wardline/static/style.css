@@ -146,8 +146,35 @@ fieldset, .door label, .door select, .menu, #place { min-width: 0; }
 .write .row { display: flex; gap: .5rem; align-items: end; }
 .write textarea { flex: 1; min-width: 0; min-height: 2.75rem; max-height: 9rem; resize: none; field-sizing: content; padding: .55rem .7rem; background: var(--field); border: 1px solid var(--edge); border-radius: 8px; }
 .write ::placeholder { color: var(--soft); opacity: 1; }
-.write .main { width: 2.75rem; min-height: 2.75rem; padding: 0; display: grid; place-items: center; flex: none; }
+.clip, .write .main { width: 2.75rem; min-height: 2.75rem; padding: 0; display: grid; place-items: center; flex: none; }
 @media (prefers-reduced-motion: reduce) { .dots i { animation: none; } }
 @media (max-width: 46rem) {
   .body iframe { position: absolute; inset: 0; width: 100%; border: 0; z-index: 2; }
 }
+
+.said .shot { font-style: italic; }
+.asks { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .9rem; }
+
+.failed .asks { justify-content: flex-end; }
+
+/* The ticket: a numbered stub that ends the chat */
+.stub {
+  --hole: .55rem; --tear: 5.6rem;
+  background: var(--orange); color: var(--on-orange); border-radius: 8px; flex: none;
+  mask: radial-gradient(circle at 0 var(--tear), #0000 var(--hole), #000 calc(var(--hole) + .5px)),
+        radial-gradient(circle at 100% var(--tear), #0000 var(--hole), #000 calc(var(--hole) + .5px));
+  mask-composite: intersect;
+}
+.stub .top { height: var(--tear); padding: .75rem 1.25rem 0; border-bottom: 2px dashed; }
+.stub b { display: block; font-size: 2rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+.track { display: grid; grid-template-columns: repeat(3, 1fr); padding: 1rem 1.25rem 1.1rem; font-size: .9rem; }
+.track li { position: relative; padding-top: 1.1rem; opacity: .85; }
+.track li::before { content: ""; position: absolute; top: .1rem; left: 0; width: .7rem; height: .7rem; border: 2px solid; border-radius: 50%; }
+.track li:not(:last-child)::after { content: ""; position: absolute; top: .4rem; left: .95rem; right: .25rem; border-top: 2px solid; opacity: .6; }
+.track [aria-current] { font-weight: 700; opacity: 1; } .track [aria-current]::before { background: currentColor; }
+
+.preview { display: flex; align-items: center; gap: .6rem; font-size: .9rem; }
+.preview img { height: 3rem; max-width: 7rem; object-fit: cover; border: 1px solid var(--line); border-radius: 4px; }
+.stub:not(:has(.track)) { mask: none; }
+.stub:not(:has(.track)) .top { border: 0; }
+.asks button:disabled { opacity: .55; cursor: default; }

@@ -2,12 +2,11 @@
 {% from "icons.html" import icon %}
 {% block title %}Live chat{% endblock %}
 {% block content %}
-<main class="chat" data-chat="{{ update.chat.id }}" data-after="{{ update.change }}"
-      data-ticket="{{ update.chat.ticket or '' }}">
+<main class="chat" data-chat="{{ update.chat.id }}" data-after="{{ update.change }}">
   <header>
     <span class="mark">{{ icon("headset") }}</span>
     <h2>Live chat</h2>
-    <form method="post" action="/chat/new"><button class="plain">New chat</button></form>
+    <form id="new-chat" method="post" action="/chat/new"><button class="plain">New chat</button></form>
     <button class="plain shut" aria-label="Close live chat">&times;</button>
   </header>
   <ol class="log" role="log" tabindex="0" aria-label="Messages">
@@ -15,13 +14,19 @@
     {% include "messages.html" %}
     <li class="hello typing" hidden>Support is typing<span class="dots"><i></i><i></i><i></i></span></li>
   </ol>
-  <form class="write">
+  <form class="write" autocomplete="off"{% if update.chat.ticket %} hidden{% endif %}>
+    <div class="preview" hidden>
+      <img alt="Your screenshot"><span>Screenshot ready to send</span>
+      <button type="button" class="link">Remove</button>
+    </div>
     <div class="row">
       <textarea rows="1" dir="auto" aria-label="Message" placeholder="Write a message"></textarea>
+      <input type="file" accept="image/png,image/jpeg" hidden>
+      <button type="button" class="plain clip" title="Add a screenshot" aria-label="Add a screenshot">{{ icon("clip") }}</button>
       <button class="main" title="Send" aria-label="Send">{{ icon("plane") }}</button>
     </div>
     <p role="alert" hidden></p>
-    <p class="quiet">Please leave out patient names.</p>
+    <p class="quiet">You can paste a screenshot. It isn't saved. Please leave out patient names.</p>
   </form>
 </main>
 <script src="/static/chat.js"></script>
