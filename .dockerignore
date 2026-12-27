@@ -1,0 +1,8 @@
+**
+!pyproject.toml
+!uv.lock
+!README.md
+!src/wardline/*.py
+!src/wardline/templates/*.html
+!src/wardline/static/*.css
+!src/wardline/static/*.js

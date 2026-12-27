@@ -1,25 +1,40 @@
 # WardLine
 
-WardLine is a live chat demo for simulated PACS, RIS and ERP screens. It connects hospital staff with support agents.
+WardLine brings live support chat to simulated PACS, RIS and ERP screens. It reads customers and ticket status from WardBook. Use demo data only. **Real use requires HTTPS.**
 
-Run the tests with `uv run pytest` and check style with `uv run ruff check`. Browser tests use the installed Chrome.
+## Start the demo
 
-## Try the product screens
+Start in an empty folder with Docker Compose, Git and uv installed. Choose a demo password when prompted. If WardBook already runs with demo data, open its folder and reuse your `live-chat` token or run just the last command. It revokes the previous token and prints the new one once.
 
-Set `WARDBOOK_URL` to a demo WardBook and `WARDBOOK_TOKEN` to its `live-chat` token. Set `AGENTS_TOKEN` to the shared secret and `WARDLINE_DATA` to a private data folder. The default folder is `data`. The default URLs are `http://localhost:8001` for WardBook and `http://localhost:8003` for `AGENTS_URL`.
+```sh
+git clone https://github.com/kyrillosbotros00/WardBook.git
+cd WardBook
+docker compose up --build -d
+docker compose exec wardbook wardbook demo
+docker compose exec wardbook wardbook new-token live-chat
+```
 
-Run `uv run wardline serve` and open [Sign up](http://localhost:8002/sign-up). Choose a customer, branch and product. If an installation disappears during sign-up, choose an available replacement before submitting again. Open **About** under your name to see the version. Choose **Live chat** in the same menu to ask a question.
+Save the token privately. From the WardBook folder, install WardLine alongside it. If you already have WardLine, open its folder and run only the copy command.
 
-For practice replies, run `uv run wardline practice` in another terminal with the same `AGENTS_TOKEN`. Press Enter to send or Shift+Enter for a new line. While waiting for a reply, you can type your next message and attach a screenshot. Closing the panel keeps your draft. After a reload, choose **Live chat** to reopen the last conversation you started or wrote in. **New chat** starts an empty conversation. If the connection drops, retry the unchanged message to avoid sending it twice.
+```sh
+cd ..
+git clone https://github.com/kyrillosbotros00/WardLine.git
+cd WardLine
+cp .env.example .env
+```
 
-Paste, drop or choose one PNG or JPEG up to 10 MB. Leave out patient names. WardLine forwards the screenshot without its original filename. The tab keeps it in memory for **Send again**. After a reload, attach it again before retrying. If another tab retries first, your draft and its picture stay in this tab.
+In `.env`, paste the token after `WARDBOOK_TOKEN=` and enter a new random secret after `AGENTS_TOKEN=`. WardLine and practice share this secret. Leave `AGENTS_URL` blank for practice. Leave `WARDBOOK_NETWORK` blank for `wardbook_default` or enter WardBook’s network name.
 
-Choose **Yes** or **No** under an answer. After **No**, choose **Open ticket** or **No, thanks**. A ticket ends the chat. Reopen **Live chat** to refresh its status from WardBook, or choose **Start a new chat**.
+Run `docker compose up --build -d`. [Sign up](http://localhost:8002/sign-up) for Nile Crest Hospital, Cairo, PACS. Open **Live chat** under your name.
 
-WardLine reads customer profiles, installed products and ticket status through WardBook’s MCP endpoint. The tests start their own WardBook with demo data on a free local port. The pinned WardBook package is only needed for development.
+Try `unclear` for a question, `weather` for a refusal, `limit` or `busy` for a retry, or `problem` for demo ticket **00001001**. Other messages get a practice answer.
 
-## Try the agents’ API
+## Tests
 
-Set `AGENTS_TOKEN` to a shared secret and run `uv run wardline practice`. Open [the practice page](http://localhost:8003/docs), press **Authorize** and enter the secret. Try “unclear”, “problem”, “weather”, “limit” or “busy”. The program keeps replies in memory and uses one demo ticket.
+Run `uv run pytest` in WardLine. Browser tests need Chrome installed. Run `uv run ruff check` for style.
 
-Run `uv run pytest tests/test_agents_api.py` for the ten HTTP checks. By default they start both demo servers. To check your own agents, see [the API and connection settings](docs/agents-api.md#7-the-api-check). Use a demo WardBook because real agents can open tickets.
+## Connect your agents
+
+1. Read [docs/agents-api.md](docs/agents-api.md).
+2. Export `AGENTS_URL`, `AGENTS_TOKEN`, `WARDBOOK_URL` and `WARDBOOK_TOKEN` in a separate shell using addresses reachable from this computer. Run `uv run pytest tests/test_agents_api.py`. Use a demo WardBook because this check opens tickets.
+3. Join your agents to WardBook’s network. In WardLine’s `.env`, set `AGENTS_URL` to their address on that network and `AGENTS_TOKEN` to their shared secret. Run `docker compose up -d` in the original shell.
