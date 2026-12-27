@@ -8,7 +8,7 @@
   <form method="post" novalidate>
     <h1>Create your live chat account</h1>
     <p class="quiet">Only for this simulation. In a real hospital, the product knows all of this and reports it by itself.</p>
-    {% if places %}
+    {% if places or form %}
     <fieldset class="group"><legend>You</legend>
       <label>Full name <input name="name" dir="auto" value="{{ form.name }}" autocomplete="name"></label>
       {{ message("name") }}
@@ -19,12 +19,12 @@
     </fieldset>
     <fieldset class="group"><legend>Your product</legend>
       <p class="quiet">WardBook has to know this customer, branch and product.</p>
-      <label>Customer name <select name="customer" data-choice="{{ form.customer }}"></select></label>
-      <label>Branch name <select name="branch" data-choice="{{ form.branch }}"></select></label>
-      <fieldset class="pick" data-choice="{{ form.product }}"><legend>Product you work with</legend></fieldset>
+      <label>Customer name <select name="customer"{% if error %} data-choice="{{ form.customer }}"{% endif %}></select></label>
+      <label>Branch name <select name="branch"{% if error %} data-choice="{{ form.branch }}"{% endif %}></select></label>
+      <fieldset class="pick"{% if error %} data-choice="{{ form.product }}"{% endif %}><legend>Product you work with</legend></fieldset>
       {{ message("product") }}
     </fieldset>
-    <button class="main">Create account</button>
+    <button class="main" disabled>Create account</button>
     <script id="places" type="application/json">{{ places|tojson }}</script>
     <script src="/static/signup.js" defer></script>
     {% else %}

@@ -1,10 +1,13 @@
 const places = JSON.parse(document.querySelector('#places').textContent);
-const { customer, branch } = document.querySelector('form').elements;
+const form = document.querySelector('form');
+const { customer, branch } = form.elements;
+const submit = form.querySelector('button');
 const pick = document.querySelector('.pick');
 
 // A removed choice stays visible on a refused form until the person replaces it.
 function choices(field, names) {
-  const selected = field.dataset.choice || names[0];
+  // Only a fresh list can default to its first entry.
+  const selected = field.dataset.choice ?? names[0];
   delete field.dataset.choice;
   const options = names.map(value => ({ value, selected: value === selected, disabled: false }));
   if (selected && !names.includes(selected)) {
@@ -17,7 +20,13 @@ function fill(select, names) {
   const options = choices(select, names).map(({ value, selected, disabled }) =>
     Object.assign(new Option(value, value, false, selected), { disabled })
   );
+  const selected = options.findIndex(option => option.selected);
   select.replaceChildren(...options);
+  select.selectedIndex = selected;
+}
+
+function checkSelection() {
+  submit.disabled = !customer.value || !branch.value || !pick.querySelector('input:enabled:checked');
 }
 
 function products() {
@@ -32,6 +41,7 @@ function products() {
     label.append(radio, ' ' + value);
     pick.append(label);
   }
+  checkSelection();
 }
 
 function branches() {
@@ -43,3 +53,7 @@ fill(customer, Object.keys(places));
 branches();
 customer.onchange = branches;
 branch.onchange = products;
+pick.onchange = checkSelection;
+form.onsubmit = event => {
+  if (submit.disabled) event.preventDefault();
+};
