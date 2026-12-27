@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% set product = person.product %}
+{% set names = {"PACS": "Picture archiving and communication system",
+                "RIS": "Radiology information system", "ERP": "Enterprise resource planning"} %}
+{% block title %}{{ product }}{% endblock %}
+{% block content %}
+<section class="screen">
+  <header class="bar">
+    <div class="app"><strong>{{ product }}</strong></div>
+    <span id="place">{{ person.customer }}, {{ person.branch }}</span>
+    <details class="menu">
+      <summary><span dir="auto">{{ person.name }}</span></summary>
+      <div>
+        <button disabled>Live chat</button>
+        <button id="info">About</button>
+        <form method="post" action="/sign-out"><button>Sign out</button></form>
+      </div>
+    </details>
+  </header>
+  <div class="body">
+    {% include "pacs.html" if product == "PACS" else "office.html" %}
+  </div>
+  <dialog class="about" aria-labelledby="about">
+    <h2 id="about">About {{ product }}</h2>
+    <p class="quiet">{{ names[product] }}</p>
+    <dl>
+      <dt>Version</dt><dd>{{ person.version or "Not known" }}</dd>
+      <dt>Customer</dt><dd>{{ person.customer }}</dd>
+      <dt>Branch</dt><dd>{{ person.branch }}</dd>
+    </dl>
+    <form method="dialog"><button class="main">Close</button></form>
+  </dialog>
+</section>
+<script src="/static/product.js"></script>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% from "icons.html" import icon %}
+{% if product == "RIS" %}
+  {% set menu = {"Appointments": "calendar", "Worklist": "list", "Finance": "swap",
+                 "Billing reports": "file", "Patient reports": "file", "Dashboard": "chart"} %}
+  {% set active = "Worklist" %}
+  {% set filters = ["Patient name", "Study date", "Machine", "Report status"] %}
+  {% set columns = ["Patient ID", "Status", "Patient name", "Procedure", "Study date", "Machine"] %}
+{% else %}
+  {% set menu = {"Invoices": "file", "Payments": "swap", "Stock": "box",
+                 "Suppliers": "person", "Dashboard": "chart"} %}
+  {% set active = "Invoices" %}
+  {% set filters = ["Supplier", "Due date", "Status"] %}
+  {% set columns = ["Invoice", "Status", "Supplier", "Due date", "Amount"] %}
+{% endif %}
+<main class="office">
+  <ul class="side" aria-hidden="true">
+    {% for label, symbol in menu.items() %}
+      <li{% if label == active %} class="on"{% endif %}>{{ icon(symbol) }}{{ label }}</li>
+    {% endfor %}
+  </ul>
+  <div class="work">
+    <div class="filters" aria-hidden="true">
+      {% for label in filters %}<span>{{ label }}</span>{% endfor %}
+      <b>Search</b>
+    </div>
+    <table class="sheet" aria-hidden="true">
+      <thead><tr>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        <tr><td colspan="{{ columns|length }}">No records to view.</td></tr>
+        {% for row in range(8) %}<tr>{% for column in columns %}<td></td>{% endfor %}</tr>{% endfor %}
+      </tbody>
+    </table>
+    <p class="quiet">Stand-in for your {{ product }}. Nothing here works except the menu under your name.</p>
+  </div>
+</main>

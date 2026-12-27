@@ -1,0 +1,19 @@
+{% from "icons.html" import icon %}
+<main class="viewer">
+  <div class="series" aria-hidden="true"><div><i></i>Empty</div></div>
+  <div class="image">
+    <p>No study open</p>
+    <p class="quiet">Stand-in for your PACS viewer. Nothing here works except the menu under your name.</p>
+    <span aria-hidden="true">WW/WL 0:0
+Zoom 100%</span>
+    <span aria-hidden="true">Img 0/0</span>
+  </div>
+  <div class="tools" aria-hidden="true">
+    <b>{{ icon("list") }}</b>
+    <div>
+      {% for tool in ["pencil", "ruler", "sun", "pointer", "info", "camera", "grid", "undo", "redo"] %}
+        {{ icon(tool) }}
+      {% endfor %}
+    </div>
+  </div>
+</main>

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<main class="door">
+  <form method="post" novalidate>
+    <h1>Sign in</h1>
+    <label>Work email <input type="email" name="email" autocomplete="username" value="{{ form.email }}"></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password"></label>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+    <button class="main">Sign in</button>
+    <p class="quiet">New here? <a class="link" href="/sign-up">Create an account</a></p>
+  </form>
+</main>
+{% endblock %}
