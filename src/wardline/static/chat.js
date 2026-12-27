@@ -15,8 +15,7 @@ let warningRow = null;
 let picture = null;
 let checking = null;
 let attempt = null;
-let submitting = false;
-let pending = '';
+let pending = null;
 
 function warn(reason, row = null) {
   warningRow = row;
@@ -84,12 +83,18 @@ function confirmed() {
   error.hidden = true;
 }
 
-function acceptRetry(row) {
-  const file = retries.get(row);
+function acceptRetry(row, retryId) {
+  const files = retries.get(row);
+  const file = files?.get(retryId);
   if (!file) return;
-  retries.delete(row);
+  files.delete(retryId);
   pictures.set(row.id.slice(2), file);
   if (picture === file) removePicture();
+}
+
+function delivered(turn) {
+  // A retry replaces the failed row. Other turns add a new message.
+  return turn.row ? !turn.row.isConnected : document.getElementById('m-' + turn.id);
 }
 
 function refresh() {
@@ -100,7 +105,7 @@ function refresh() {
   if (log.querySelector('.stub')) {
     form.hidden = true;
     box.value = '';
-    attempt = null;
+    attempt = pending = null;
     removePicture();
     pictures.clear();
     log.querySelectorAll('.them .asks:has(button), .failed button').forEach(el => el.remove());
@@ -108,11 +113,11 @@ function refresh() {
   }
   typing.hidden = !log.querySelector('[data-state=waiting]');
   if (attempt && document.getElementById('m-' + attempt.id)) confirmed();
-  if (pending && document.getElementById('m-' + pending)) pending = '';
+  if (pending && delivered(pending)) pending = null;
   for (const id of pictures.keys()) {
     if (document.getElementById('m-' + id)?.dataset.state === 'answered') pictures.delete(id);
   }
-  send.disabled = submitting || !!pending || !typing.hidden || !!checking;
+  send.disabled = !!pending || !typing.hidden || !!checking;
   for (const button of log.querySelectorAll('[value=again], [value=ticket]')) {
     button.disabled = send.disabled || button.closest('.asks').hasAttribute('aria-busy');
   }
@@ -149,7 +154,7 @@ events.onmessage = event => {
   for (const message of [...template.content.children]) {
     const old = document.getElementById(message.id);
     if (old) {
-      acceptRetry(old);
+      acceptRetry(old, message.dataset.retry);
       old.replaceWith(message);
     } else typing.before(message);
   }
@@ -171,7 +176,8 @@ function fields(values, file) {
   return data;
 }
 
-async function post(path, body, row) {
+async function post(path, body, row, turn) {
+  const current = () => row ? row.isConnected : attempt === turn;
   error.hidden = true;
   try {
     const response = await fetch('/chat/messages' + path, { method: 'POST', body });
@@ -179,15 +185,15 @@ async function post(path, body, row) {
     if (response.ok) return true;
     if (response.status === 400) {
       const reason = await response.text();
-      if (row ? row.isConnected : attempt) warn(reason, row);
+      if (current()) warn(reason, row);
       return false;
     }
     if (response.status === 404 && path) return false;
   } catch {
     // A live event can confirm a write even if its HTTP response was lost.
   }
-  if (row ? row.isConnected : attempt) warn('Not saved. Try again in a moment.', row);
-  return false;
+  if (current()) warn('Not saved. Try again in a moment.', row);
+  return null;
 }
 
 box.onkeydown = event => {
@@ -199,19 +205,19 @@ box.onkeydown = event => {
 form.onsubmit = async event => {
   event.preventDefault();
   if (send.disabled) return;
-  submitting = true;
-  refresh();
   const text = box.value;
   if (attempt?.text !== text || attempt.picture !== picture) {
     attempt = { text, picture, id: newId() };
   }
-  const { id } = attempt;
+  const turn = attempt;
+  pending = turn;
+  refresh();
+  const { id } = turn;
   const body = fields({ chat_id: chat.dataset.chat, message_id: id, text }, picture);
-  if (await post('', body) && attempt) {
-    pending = id;
-    confirmed();
-  }
-  submitting = false;
+  const ok = await post('', body, null, turn);
+  if (pending !== turn) return;
+  if (ok) confirmed();
+  else pending = null;
   refresh();
   box.focus();
 };
@@ -226,17 +232,25 @@ log.onclick = async event => {
   const ticket = action === 'ticket';
   const file = again && row.querySelector('.shot') ? pictures.get(id) || picture : null;
   const route = again || ticket ? action : 'rating';
-  const data = again ? {} : ticket ? { message_id: newId() } : { rating: action };
+  const turn = again || ticket ? { id: newId(), row: again ? row : null } : null;
+  let data;
+  if (again) data = { retry_id: turn.id, change: row.dataset.change };
+  else if (ticket) data = { message_id: turn.id };
+  else data = { rating: action };
   const group = button.closest('.asks');
   group.setAttribute('aria-busy', 'true');
   for (const choice of group.querySelectorAll('button')) choice.disabled = true;
-  if (again || ticket) submitting = true;
+  if (turn) pending = turn;
+  if (file) {
+    if (!retries.has(row)) retries.set(row, new Map());
+    retries.get(row).set(turn.id, file);
+  }
   refresh();
-  if (file) retries.set(row, file);
-  const ok = await post('/' + id + '/' + route, fields(data, file), row);
-  if (again || ticket) submitting = false;
-  if (ok && !form.hidden) acceptRetry(row);
+  const ok = await post('/' + id + '/' + route, fields(data, file), row, turn);
+  if (ok && file && !form.hidden) acceptRetry(row, turn.id);
   if (!ok) {
+    if (pending === turn) pending = null;
+    if (file && ok === false) retries.get(row).delete(turn.id);
     group.removeAttribute('aria-busy');
     for (const choice of group.querySelectorAll('button')) choice.disabled = false;
   }
