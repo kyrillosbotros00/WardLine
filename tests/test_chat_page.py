@@ -483,3 +483,138 @@ async def test_reply_while_hidden(page, wardline, replies):
         ["This is unclear", "Écran de contrôle"]
     )
     await expect(frame.locator(".them p")).to_have_count(2)
+
+
+@pytest.mark.parametrize(
+    "arrival", ["before", "after", "reload", "retry", "edited", "offline", "draft"]
+)
+async def test_lost_response(page, wardline, arrival):
+    """Drop the POST response independently of delivery and live confirmation."""
+    await register(page, wardline)
+    await page.goto("/")
+    release = asyncio.Event()
+    ids = []
+
+    async def hold_stream(route):
+        """Delay the first live connection until the browser has handled the loss."""
+        await release.wait()
+        await route.continue_()
+
+    async def lose_first(route):
+        """Either drop the request or discard a real successful response."""
+        ids.append(route.request.post_data_json["message_id"])
+        if len(ids) > 1:
+            await route.continue_()
+            return
+        if arrival != "offline":
+            response = await route.fetch()
+            assert response.status == 204
+        if arrival == "before":
+            await release.wait()
+        await route.abort()
+
+    if arrival != "before":
+        await page.route("**/chat/events?*", hold_stream, times=1)
+    await page.route("**/chat/messages", lose_first)
+    frame = await open_chat(page)
+    box = frame.get_by_role("textbox")
+    turns = frame.locator(".me p")
+    send = frame.get_by_label("Send", exact=True)
+    try:
+        async with page.expect_event(
+            "requestfailed",
+            predicate=lambda request: request.url.endswith("/chat/messages"),
+        ):
+            await ask(frame, "original")
+            if arrival == "before":
+                await expect(frame.locator(".them p")).to_have_count(1)
+                release.set()
+        await expect(send).to_be_enabled()
+        if arrival != "before":
+            await expect(box).to_have_value("original")
+        if arrival == "reload":
+            await page.reload()
+            await open_chat(page)
+        if arrival == "draft":
+            await box.fill("new draft")
+        if arrival == "edited":
+            observer = await page.context.new_page()
+            await observer.goto("/chat")
+            await expect(observer.locator(".them p")).to_have_count(1)
+            await box.fill("changed")
+        if arrival in ("retry", "offline", "edited"):
+            await expect(box).to_have_value(
+                "changed" if arrival == "edited" else "original"
+            )
+            async with page.expect_response("**/chat/messages"):
+                await box.press("Enter")
+            assert (ids[0] == ids[1]) == (arrival != "edited")
+    finally:
+        release.set()
+    expected = ["original", "changed"] if arrival == "edited" else ["original"]
+    await expect(turns).to_have_text(expected)
+    await expect(frame.locator(".them p")).to_have_count(len(expected))
+    await expect(box).to_have_value("new draft" if arrival == "draft" else "")
+    await expect(frame.get_by_role("alert")).to_be_hidden()
+
+
+async def test_resume_tab_after_new_chat(page, wardline):
+    """A second tab keeps its draft and can reopen the turn it actually sent."""
+    await register(page, wardline)
+    await page.goto("/")
+    first = await open_chat(page)
+    await ask(first, "first question")
+    await expect(first.locator(".them p")).to_have_count(1)
+    other = await page.context.new_page()
+    await other.goto("/")
+    second = await open_chat(other)
+    box = second.get_by_role("textbox")
+    await box.fill("another question")
+    await first.get_by_text("New chat").click()
+    await expect(first.locator(".me p")).to_have_count(0)
+    await expect(box).to_have_value("another question")
+    await box.press("Enter")
+    await expect(second.get_by_text("another question", exact=True)).to_be_visible()
+    await expect(second.locator(".them p")).to_have_count(2)
+    context = page.context
+    await other.close()
+    await page.close()
+    fresh = await context.new_page()
+    await fresh.goto("/")
+    resumed = await open_chat(fresh)
+    await expect(resumed.locator(".me p")).to_have_text(
+        ["first question", "another question"]
+    )
+    await expect(resumed.locator(".them p")).to_have_count(2)
+
+
+async def test_sign_out_leaves_no_draft(page, wardline):
+    """The next person using the tab cannot read a draft from browser storage."""
+    await register(page, wardline)
+    await page.goto("/")
+    frame = await open_chat(page)
+    await frame.get_by_role("textbox").fill("unsubmitted sample")
+    await frame.get_by_label("Close live chat").click()
+    await page.locator("summary").click()
+    await page.get_by_text("Sign out").click()
+    await expect(page).to_have_url(wardline + "/sign-in")
+    assert await page.evaluate(
+        "() => !JSON.stringify([localStorage, sessionStorage]).includes('unsubmitted sample')"
+    )
+
+
+async def test_late_reply_keeps_new_chat_active(page, wardline, replies):
+    """A late support reply cannot override the person's choice of New chat."""
+    await register(page, wardline)
+    await page.goto("/")
+    frame = await open_chat(page)
+    replies.clear()
+    await ask(frame, "first question")
+    await expect(frame.get_by_text("Support is typing")).to_be_visible()
+    await page.request.post("/chat/new", headers={"Origin": wardline})
+    replies.set()
+    await expect(frame.locator(".them p")).to_have_count(1)
+    fresh = await page.context.new_page()
+    await fresh.goto("/")
+    resumed = await open_chat(fresh)
+    await expect(resumed.locator(".said")).to_have_count(0)
