@@ -515,11 +515,11 @@ The errors are `Refused`, with a `message` for the person, and `NotFound`.
 | Look for a version in every chat of this test | None |
 | Read the log after all of this | No name, email, message text or token |
 
-- [ ] Write the tests and see them fail
-- [ ] Build the screenshot, the rating, "Send again" and the stub
-- [ ] See the tests pass
-- [ ] Compare every state with the mockup in a browser, in PACS and RIS, at 390 and 1280 pixels
-- [ ] Commit "feat: screenshots, ratings and tickets"
+- [x] Write the tests and see them fail
+- [x] Build the screenshot, the rating, "Send again" and the stub
+- [x] See the tests pass
+- [x] Compare every state with the mockup in a browser, in PACS and RIS, at 390 and 1280 pixels
+- [x] Commit "feat: screenshots, ratings and tickets"
 
 ## Task 8: Container and README
 
