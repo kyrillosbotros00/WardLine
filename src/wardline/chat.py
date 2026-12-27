@@ -105,6 +105,7 @@ class Chats:
         self.sessions = sessions
         self.agents = agents
         self._tasks = set()
+        self._retry_ids = {}
         self._ratings = WeakValueDictionary()
         self._event = asyncio.Event()
 
@@ -168,6 +169,8 @@ class Chats:
                 .where(Message.chat_id == chat_id, Message.change > after)
                 .order_by(Message.number)
             ).all()
+            for row in rows:
+                row.retry_id = self._retry_ids.get(row.id, "")
             return Update(chat, rows, max((r.change for r in rows), default=after))
 
     async def changes(self, person_id, chat_id, after):
@@ -209,11 +212,15 @@ class Chats:
             )
         self._schedule(person_id, row, screenshot)
 
-    async def send_again(self, person_id, message_id, screenshot=None):
+    async def send_again(
+        self, person_id, message_id, screenshot=None, *, retry_id="", change=None
+    ):
         """Keep the original turn and API id on retry."""
         with self._write() as db:
             row = _message(db, person_id, message_id)
             _available(db, row.chat_id)
+            if change is not None and str(row.change) != change:
+                raise NotFound
             if row.state not in ("busy", "limit", "unreachable"):
                 raise NotFound
             if row.screenshot and screenshot is None:
@@ -224,6 +231,8 @@ class Chats:
             row.state, row.seconds = "waiting", None
             row.created = datetime.now(UTC)
             _changed(db, row)
+        # Only the tab that made this retry may consume its draft on live delivery.
+        self._retry_ids[message_id] = retry_id
         self._schedule(person_id, row, screenshot)
 
     def _schedule(self, person_id, row, screenshot=None):

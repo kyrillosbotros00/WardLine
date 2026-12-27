@@ -423,8 +423,17 @@ async def send_message(request: Request):
 @pages.post("/chat/messages/{message_id}/again")
 async def retry(request: Request, message_id: str):
     """Resubmit the same saved turn."""
-    _, image = await message_fields(request)
-    await request.app.state.chats.send_again(request.state.person.id, message_id, image)
+    fields, image = await message_fields(request)
+    retry_id = fields.get("retry_id", "")
+    if retry_id and not re.fullmatch("[0-9a-f]{32}", retry_id):
+        raise HTTPException(400)
+    await request.app.state.chats.send_again(
+        request.state.person.id,
+        message_id,
+        image,
+        retry_id=retry_id,
+        change=fields.get("change"),
+    )
     return Response(status_code=204)
 
 
