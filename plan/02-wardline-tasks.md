@@ -546,9 +546,9 @@ The errors are `Refused`, with a `message` for the person, and `NotFound`.
 | Look into the image | No test packages, no WardBook code, no token, and the user isn't root |
 | Copy the project to an empty folder and follow the README, with `WARDBOOK_NETWORK` set as above | It works without any other extra step |
 
-- [ ] Write the files
-- [ ] Run every check in the table
-- [ ] Commit "feat: container and README"
+- [x] Write the files
+- [x] Run every check in the table
+- [x] Commit "feat: container and README"
 
 ---
 
