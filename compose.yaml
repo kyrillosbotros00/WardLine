@@ -1,0 +1,32 @@
+name: wardline
+
+services:
+  wardline:
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-wardline
+    depends_on: [practice]
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - data:/data
+    networks: [default, wardbook]
+    environment:
+      WARDBOOK_URL: http://wardbook:8001
+      WARDBOOK_TOKEN: ${WARDBOOK_TOKEN:?Set WARDBOOK_TOKEN in .env}
+      AGENTS_URL: ${AGENTS_URL:-http://practice:8003}
+      AGENTS_TOKEN: ${AGENTS_TOKEN:?Set AGENTS_TOKEN in .env}
+
+  practice:
+    image: ${COMPOSE_PROJECT_NAME}-wardline
+    pull_policy: never
+    command: ["wardline", "practice", "--host", "0.0.0.0"]
+    environment:
+      AGENTS_TOKEN: ${AGENTS_TOKEN:?Set AGENTS_TOKEN in .env}
+
+volumes:
+  data:
+
+networks:
+  wardbook:
+    external: true
+    name: ${WARDBOOK_NETWORK:-wardbook_default}
