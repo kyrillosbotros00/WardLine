@@ -12,26 +12,31 @@ const picker = form.querySelector('input');
 const pictures = new Map();
 const retries = new WeakMap();
 let warningRow = null;
+let warningId = null;
+let edits = 0;
 let picture = null;
 let checking = null;
 let attempt = null;
 let pending = null;
 
-function warn(reason, row = null) {
+box.oninput = () => edits++;
+
+function warn(reason, row = null, turn = null) {
+  warningId = turn?.id;
   warningRow = row;
   error.textContent = reason;
   error.hidden = false;
 }
 
-function removePicture() {
-  checking = picture = null;
+function clearPreview() {
+  picture = null;
   URL.revokeObjectURL(image.src);
   image.removeAttribute('src');
   preview.hidden = true;
 }
 
 async function attach(file) {
-  if (!file || form.hidden) return;
+  if (!file || form.hidden || box.disabled) return;
   checking = null;
   error.hidden = true;
   if (file.size > 10485760) {
@@ -40,14 +45,15 @@ async function attach(file) {
   }
   checking = file;
   refresh();
-  const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer()).toHex();
+  const header = await file.slice(0, 8).arrayBuffer().catch(() => null);
   if (checking !== file) return;
   checking = null;
   refresh();
+  const bytes = header ? new Uint8Array(header).toHex() : '';
   const type = bytes === '89504e470d0a1a0a' ? 'image/png'
     : bytes.startsWith('ffd8ff') ? 'image/jpeg' : '';
   if (!type) return warn('Add a PNG or JPEG image.');
-  removePicture();
+  clearPreview();
   picture = file.slice(0, file.size, type);
   image.src = URL.createObjectURL(picture);
   preview.hidden = false;
@@ -59,7 +65,8 @@ picker.onchange = () => {
   picker.value = '';
 };
 preview.querySelector('button').onclick = () => {
-  removePicture();
+  checking = null;
+  clearPreview();
   error.hidden = true;
   refresh();
   box.focus();
@@ -76,11 +83,11 @@ chat.ondrop = event => {
 };
 
 function confirmed() {
-  if (box.value === attempt.text) box.value = '';
-  if (attempt.picture && picture === attempt.picture) removePicture();
+  if (edits === attempt.edits) box.value = '';
+  if (attempt.picture && picture === attempt.picture) clearPreview();
   if (attempt.picture) pictures.set(attempt.id, attempt.picture);
+  if (warningId === attempt.id) error.hidden = true;
   attempt = null;
-  error.hidden = true;
 }
 
 function acceptRetry(row, retryId) {
@@ -89,7 +96,7 @@ function acceptRetry(row, retryId) {
   if (!file) return;
   files.delete(retryId);
   pictures.set(row.id.slice(2), file);
-  if (picture === file) removePicture();
+  if (picture === file) clearPreview();
 }
 
 function delivered(turn) {
@@ -105,8 +112,8 @@ function refresh() {
   if (log.querySelector('.stub')) {
     form.hidden = true;
     box.value = '';
-    attempt = pending = null;
-    removePicture();
+    checking = attempt = pending = null;
+    clearPreview();
     pictures.clear();
     log.querySelectorAll('.them .asks:has(button), .failed button').forEach(el => el.remove());
     log.querySelector('#restart button').focus();
@@ -117,7 +124,7 @@ function refresh() {
   for (const id of pictures.keys()) {
     if (document.getElementById('m-' + id)?.dataset.state === 'answered') pictures.delete(id);
   }
-  send.disabled = !!pending || !typing.hidden || !!checking;
+  send.disabled = box.disabled || !!pending || !typing.hidden || !!checking;
   for (const button of log.querySelectorAll('[value=again], [value=ticket]')) {
     button.disabled = send.disabled || button.closest('.asks').hasAttribute('aria-busy');
   }
@@ -138,13 +145,26 @@ window.addEventListener('message', event => {
 
 const params = new URLSearchParams({ chat_id: chat.dataset.chat, after: chat.dataset.after });
 const events = new EventSource('/chat/events?' + params);
-document.querySelector('header form').onsubmit = async event => {
+const fresh = document.querySelector('header form');
+
+function switching(active) {
+  for (const field of form.elements) field.disabled = active;
+  fresh.querySelector('button').disabled = active;
+  log.inert = active;
+}
+
+fresh.onsubmit = async event => {
   event.preventDefault();
-  const response = await fetch(event.target.action, { method: 'POST', redirect: 'manual' });
-  if (response.status === 401) top.location.href = '/sign-in';
-  if (response.type === 'opaqueredirect') {
+  switching(true);
+  const response = await fetch(fresh.action, { method: 'POST', redirect: 'manual' }).catch(() => null);
+  if (response?.status === 401) top.location.href = '/sign-in';
+  else if (response?.type === 'opaqueredirect') {
     events.close();
     location.replace('/chat');
+  } else {
+    switching(false);
+    refresh();
+    warn('Not saved. Try again in a moment.');
   }
 };
 window.addEventListener('pagehide', () => events.close());
@@ -185,14 +205,14 @@ async function post(path, body, row, turn) {
     if (response.ok) return true;
     if (response.status === 400) {
       const reason = await response.text();
-      if (current()) warn(reason, row);
+      if (current()) warn(reason, row, turn);
       return false;
     }
     if (response.status === 404 && path) return false;
   } catch {
     // A live event can confirm a write even if its HTTP response was lost.
   }
-  if (current()) warn('Not saved. Try again in a moment.', row);
+  if (current()) warn('Not saved. Try again in a moment.', row, turn);
   return null;
 }
 
@@ -209,6 +229,7 @@ form.onsubmit = async event => {
   if (attempt?.text !== text || attempt.picture !== picture) {
     attempt = { text, picture, id: newId() };
   }
+  attempt.edits = edits;
   const turn = attempt;
   pending = turn;
   refresh();
