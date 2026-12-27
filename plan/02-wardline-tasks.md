@@ -408,11 +408,11 @@ The errors are `Refused`, with a `message` for the person, and `NotFound`.
 | Start WardLine without `AGENTS_TOKEN` | It stops with a message that names the setting |
 | Read the log after all of this | No name, email, password or token |
 
-- [ ] Write the tests and see them fail
-- [ ] Build the app, the three pages, the style sheet, the script and `wardline serve`
-- [ ] See the tests pass
-- [ ] Compare each page with the mockup in a browser, at 390 and 1280 pixels, and fix what looks wrong
-- [ ] Commit "feat: sign-up, sign-in, product screens and about"
+- [x] Write the tests and see them fail
+- [x] Build the app, the three pages, the style sheet, the script and `wardline serve`
+- [x] See the tests pass
+- [x] Compare each page with the mockup in a browser, at 390 and 1280 pixels, and fix what looks wrong
+- [x] Commit "feat: sign-up, sign-in, product screens and about"
 
 ## Task 6: Chat page with live replies
 
