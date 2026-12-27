@@ -726,3 +726,191 @@ async def test_stale_retry_after_second_failure(page, app):
     await expect(other.get_by_text(OFFLINE)).to_be_visible()
     await expect(other.get_by_alt_text("Your screenshot")).to_be_visible()
     await expect(other.get_by_text("Send again")).to_be_enabled()
+
+
+async def hold_request(frame):
+    """Pause the next fetch before either confirmation can arrive."""
+    await frame.locator("main").evaluate("""() => {
+        const send = window.fetch;
+        const gate = new Promise(resolve => window.sendNow = resolve);
+        window.fetch = async (...args) => {
+            window.fetch = send;
+            await gate;
+            return send(...args);
+        };
+    }""")
+
+
+async def hold_picture(frame, file):
+    """Select a real file and pause its header read."""
+    await frame.locator("main").evaluate("""() => {
+        const read = Blob.prototype.arrayBuffer;
+        const gate = new Promise(resolve => window.readNow = resolve);
+        Blob.prototype.arrayBuffer = async function() {
+            Blob.prototype.arrayBuffer = read;
+            document.body.dataset.reading = 'yes';
+            await gate;
+            return read.call(this);
+        };
+    }""")
+    await frame.locator("input[type=file]").set_input_files(file)
+    await expect(frame.locator("body")).to_have_attribute("data-reading", "yes")
+
+
+@pytest.mark.parametrize("action", ["Send", "Send again"])
+async def test_confirmation_during_picture_read(page, uploads, action):
+    """Confirm A while the next attachment B is being validated."""
+    frame = await enter(page)
+    if action == "Send again":
+        await choose(page, frame)
+        await ask(frame, "busy")
+        await expect(frame.get_by_text(action)).to_be_visible()
+        await page.reload()
+        frame = await open_chat(page)
+    await choose(page, frame)
+    await hold_request(frame)
+    await frame.get_by_role("button", name=action, exact=True).click()
+    box = frame.get_by_role("textbox")
+    await box.fill("next draft")
+    second = FILE | {"buffer": PNG + b"second image"}
+    await hold_picture(frame, second)
+    await frame.locator("main").evaluate("() => sendNow()")
+    await expect(frame.get_by_text("Did this help?")).to_be_visible()
+    send = frame.get_by_label("Send", exact=True)
+    blocked = await send.is_disabled()
+    await frame.locator("main").evaluate("() => readNow()")
+    await expect(send).to_be_enabled()
+    await expect(box).to_have_value("next draft")
+    await send.click()
+    await expect(frame.get_by_text("Did this help?")).to_have_count(2)
+    assert second["buffer"] in uploads[-1] and FILE["buffer"] not in uploads[-1]
+    assert blocked
+
+
+async def test_retyped_draft_before_confirmation(page):
+    """Identical text typed again after Submit belongs to the next draft."""
+    frame = await enter(page)
+    await hold_request(frame)
+    await ask(frame, "same")
+    box = frame.get_by_role("textbox")
+    await box.fill("")
+    await box.fill("same")
+    await frame.locator("main").evaluate("() => sendNow()")
+    await expect(frame.get_by_text("Did this help?")).to_be_visible()
+    assert await box.input_value() == "same"
+
+
+async def test_new_chat_transition(page):
+    """The outgoing chat cannot accept another draft while navigation is pending."""
+    frame = await enter(page)
+    await hold_request(frame)
+    await frame.get_by_text("New chat").click()
+    box = frame.get_by_role("textbox")
+    await box.press("a")
+    typed = await box.input_value()
+    can_attach = await frame.get_by_label("Add a screenshot").is_enabled()
+    async with page.expect_response("**/chat"):
+        await frame.locator("main").evaluate("() => sendNow()")
+    await expect(box).to_be_focused()
+    await expect(box).to_have_value("")
+    assert not typed and not can_attach
+
+
+async def test_attachment_error_before_confirmation(page):
+    """An older successful send cannot hide a newer attachment refusal."""
+    frame = await enter(page)
+    await hold_request(frame)
+    await ask(frame, "first")
+    await frame.locator("input[type=file]").set_input_files(
+        FILE | {"buffer": b"GIF89a"}
+    )
+    await expect(frame.get_by_role("alert")).to_have_text(INVALID)
+    await frame.locator("main").evaluate("() => sendNow()")
+    await expect(frame.get_by_text("Did this help?")).to_be_visible()
+    assert await frame.get_by_role("alert").is_visible()
+
+
+async def test_read_failure_keeps_draft(page):
+    """An unreadable replacement must not leave the draft permanently disabled."""
+    frame = await enter(page)
+    await choose(page, frame)
+    await frame.get_by_role("textbox").fill("keep this")
+    await frame.locator("main").evaluate("""() => {
+        const read = Blob.prototype.arrayBuffer;
+        Blob.prototype.arrayBuffer = async function() {
+            Blob.prototype.arrayBuffer = read;
+            throw new DOMException('Read failed', 'NotReadableError');
+        };
+    }""")
+    await frame.locator("input[type=file]").set_input_files(FILE)
+    await expect(frame.get_by_label("Send", exact=True)).to_be_enabled()
+    await expect(frame.get_by_role("alert")).to_be_visible()
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_visible()
+    await expect(frame.get_by_role("textbox")).to_have_value("keep this")
+
+
+async def test_new_chat_failure_keeps_draft(page):
+    """Stay editable with the same text and image if New chat fails."""
+    frame = await enter(page)
+    await choose(page, frame)
+    box = frame.get_by_role("textbox")
+    await box.fill("still here")
+    await page.route("**/chat/new", lambda route: route.abort(), times=1)
+    await frame.get_by_text("New chat").click()
+    await expect(frame.get_by_role("alert")).to_be_visible()
+    await expect(box).to_be_editable()
+    await expect(box).to_have_value("still here")
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_visible()
+    await expect(frame.get_by_label("Send", exact=True)).to_be_enabled()
+
+
+async def test_draft_while_reading_refusal(page, uploads):
+    """Edits during a 400 response body read survive and can be sent."""
+    frame = await enter(page)
+    await frame.locator("main").evaluate("""() => {
+        const read = Response.prototype.text;
+        const gate = new Promise(resolve => window.readReason = resolve);
+        Response.prototype.text = async function() {
+            Response.prototype.text = read;
+            document.body.dataset.refused = this.status;
+            await gate;
+            return read.call(this);
+        };
+    }""")
+    await ask(frame, "   ")
+    await expect(frame.locator("body")).to_have_attribute("data-refused", "400")
+    box = frame.get_by_role("textbox")
+    await box.fill("updated")
+    await choose(page, frame)
+    await frame.locator("main").evaluate("() => readReason()")
+    await expect(frame.get_by_role("alert")).to_be_visible()
+    await expect(box).to_have_value("updated")
+    await box.press("Enter")
+    await expect(frame.get_by_text("Did this help?")).to_be_visible()
+    assert FILE["buffer"] in uploads[-1]
+    await expect(frame.locator(".me p")).to_have_text("updated")
+
+
+async def test_draft_during_feedback(page, app):
+    """Neither a rating nor a failed ticket request consumes a new draft."""
+    frame = await enter(page)
+    await ask(frame, "question")
+    await expect(frame.get_by_text("Did this help?")).to_be_visible()
+    await hold_request(frame)
+    await frame.get_by_text("No", exact=True).click()
+    box = frame.get_by_role("textbox")
+    await box.fill("next")
+    await choose(page, frame)
+    await frame.locator("main").evaluate("() => sendNow()")
+    await expect(frame.get_by_text("Open ticket")).to_be_visible()
+    await expect(box).to_have_value("next")
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_visible()
+    with serving(create_app("practice", 0)) as url:
+        app.state.chats.agents = Agents(url, "practice")
+    await hold_request(frame)
+    await frame.get_by_text("Open ticket").click()
+    await box.fill("next edit")
+    await frame.locator("main").evaluate("() => sendNow()")
+    await expect(frame.get_by_text(OFFLINE)).to_be_visible()
+    await expect(box).to_have_value("next edit")
+    await expect(frame.get_by_alt_text("Your screenshot")).to_be_visible()
