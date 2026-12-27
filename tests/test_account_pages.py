@@ -3,6 +3,7 @@
 import logging
 import os
 import sys
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -39,6 +40,24 @@ def test_missing_secret(monkeypatch, capsys, missing, database):
         main()
     assert missing in capsys.readouterr().err
     assert not database.exists()
+
+
+def test_serve_defaults(monkeypatch, database, wardbook):
+    """Inspect omitted settings without opening a database or either default port."""
+    settings = {"WARDBOOK_TOKEN": "demo", "AGENTS_TOKEN": "practice"}
+    monkeypatch.setattr("wardline.main.os", SimpleNamespace(getenv=settings.get))
+    monkeypatch.setattr(sys, "argv", ["wardline", "serve"])
+    monkeypatch.setattr("wardline.main.WardBook", lambda url, token: url)
+    monkeypatch.setattr("wardline.main.Agents", lambda url, token: url)
+    monkeypatch.setattr("wardline.web.create_app", lambda *args: args)
+    launch = {}
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: launch.update(app=app, **kw))
+    main()
+    folder, book, agents = launch["app"]
+    assert str(folder) == "data"
+    assert book == "http://localhost:8001"
+    assert agents == "http://localhost:8003"
+    assert launch["host"] == "127.0.0.1"
 
 
 def test_serve(monkeypatch, database, wardbook):
@@ -425,3 +444,51 @@ async def test_changed_installation(page, wardbook):
     assert not await page.get_by_label("RIS").is_checked()
     await expect(page.get_by_label("PACS")).to_be_disabled()
     await page.get_by_label("RIS").check()
+
+
+@pytest.mark.parametrize("name", ["", "مé" * 5000], ids=["empty", "long"])
+async def test_invalid_full_name(page, name):
+    """Keep a rejected name editable without returning the password."""
+    await signup(page, name=name)
+    await expect(page.get_by_role("alert")).to_have_text(
+        "Enter your full name, up to 80 characters."
+    )
+    await expect(page.get_by_label("Full name")).to_have_value(name)
+    await expect(page.get_by_label("Password")).to_have_value("")
+
+
+async def test_repeat_registration(page):
+    """A repeated email cannot replace the original name, password or product."""
+    name = "منى <b>Élodie</b>"
+    email = "élodie@example.org"
+    await signup(page, name=name, email=email)
+    await menu(page, "Sign out")
+    await signup(page, email=email.upper(), password="different", product="RIS")
+    await expect(page.get_by_role("alert")).to_have_text(
+        "This email already has an account."
+    )
+    await expect(page.get_by_label("Work email")).to_have_value(email.upper())
+    await expect(page.get_by_label("Password")).to_have_value("")
+    await expect(page.get_by_label("RIS")).to_be_checked()
+    await page.get_by_role("link", name="Sign in").click()
+    await signin(page, email=email)
+    await expect(page.locator("summary")).to_have_text(name)
+    await expect(page.locator("header strong")).to_have_text("PACS")
+
+
+async def test_cross_origin_signup(page, wardline, sessions):
+    """Submit a real browser form from another port on the same host."""
+    source = os.environ["WARDBOOK_URL"] + "/example-form"
+    fields = "".join(
+        f'<input name="{key}" value="{value}">' for key, value in MONA.items()
+    )
+    form = f'<form method="post" action="{wardline}/sign-up">{fields}<button>Go</button></form>'
+    await page.route(
+        source, lambda route: route.fulfill(body=form, content_type="text/html")
+    )
+    await page.goto(source)
+    async with page.expect_response(wardline + "/sign-up") as response:
+        await page.get_by_role("button", name="Go").click()
+    assert (await response.value).status == 403
+    with sessions() as db:
+        assert db.scalar(select(Person)) is None
