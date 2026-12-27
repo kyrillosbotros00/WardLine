@@ -375,14 +375,19 @@ async def test_office(page, product, selected):
 async def test_two_sessions(page, book_password):
     """The two localhost cookies coexist through reloads."""
     await signup(page)
+    url = os.environ["WARDBOOK_URL"]
+    response = await page.request.post(
+        url + "/sign-in",
+        headers={"Origin": url},
+        form={"username": "manager", "password": book_password},
+        max_redirects=0,
+    )
+    assert response.status == 303
+    assert response.headers["location"] == "/tickets"
     book = await page.context.new_page()
-    await book.goto(os.environ["WARDBOOK_URL"] + "/sign-in")
-    await book.locator("[name=username]").fill("manager")
-    await book.locator("[name=password]").fill(book_password)
-    await book.get_by_role("button", name="Sign in").click()
-    await book.wait_for_url("**/tickets")
+    await book.goto(url + "/tickets")
     await book.reload()
-    assert book.url.endswith("/tickets")
+    assert book.url == url + "/tickets"
     await page.reload()
     await expect(page.locator("summary")).to_have_text("Mona Adel")
 
@@ -427,23 +432,83 @@ async def test_private_logs(app, caplog, capfd):
     assert not leaked
 
 
-async def test_changed_installation(page, wardbook):
+@pytest.mark.parametrize("removed", ["product", "branch", "customer"])
+async def test_changed_installation(page, wardbook, removed):
     """Never silently switch products when an installation disappears mid-form."""
-    await page.goto("/sign-up")
-    await page.get_by_label("Customer name").select_option(NILE)
-    await page.get_by_label("Branch name").select_option("Cairo")
-    await page.get_by_label("PACS").check()
+    await signup(page, password="short")
+    await expect(page.get_by_role("alert")).to_have_text("Use at least 8 characters.")
+    await page.get_by_label("Password").fill("practice")
     with wardbook.begin() as db:
-        account = db.scalar(select(Account).where(Account.Site == "Cairo"))
-        remove_asset(db, next(a for a in account.assets if a.Product__c == "PACS"))
+        accounts = select(Account).where(Account.Name == NILE)
+        if removed != "customer":
+            accounts = accounts.where(Account.Site == "Cairo")
+        for account in db.scalars(accounts).all():
+            for asset in list(account.assets):
+                if removed != "product" or asset.Product__c == "PACS":
+                    remove_asset(db, asset)
     async with page.expect_navigation():
         await page.get_by_role("button", name="Create account").click()
     await expect(page.get_by_role("alert")).to_have_text(
         "WardBook doesn't have this product for this branch. Choose again."
     )
-    assert not await page.get_by_label("RIS").is_checked()
+    submit = page.get_by_role("button", name="Create account")
+    if removed == "product":
+        assert not await page.get_by_label("RIS").is_checked()
     await expect(page.get_by_label("PACS")).to_be_disabled()
-    await page.get_by_label("RIS").check()
+    assert await submit.is_disabled()
+    await page.get_by_label("Password").fill("practice")
+    await page.get_by_label("Password").press("Enter")
+    await submit.evaluate("button => button.click()")
+    await expect(page.get_by_label("Password")).to_have_value("practice")
+    await expect(page.get_by_label("Customer name")).to_have_value(NILE)
+    await expect(page.get_by_label("Branch name")).to_have_value("Cairo")
+    await expect(page.get_by_label("PACS")).to_be_checked()
+    if removed == "customer":
+        await page.get_by_label("Customer name").select_option("Cedarfall General")
+    elif removed == "branch":
+        await page.get_by_label("Branch name").select_option("Dubai")
+    else:
+        await page.get_by_label("RIS").check()
+    await expect(submit).to_be_enabled()
+    await submit.click()
+    await expect(page.locator("summary")).to_have_text("Mona Adel")
+
+
+async def test_last_installation_removed(page, wardbook):
+    """An empty catalog must not restore a removed installation as available."""
+    await signup(page, password="short")
+    with wardbook.begin() as db:
+        for asset in db.scalars(select(Asset)).all():
+            remove_asset(db, asset)
+    async with page.expect_navigation():
+        await page.get_by_role("button", name="Create account").click()
+    await expect(page.get_by_role("alert")).to_have_text(
+        "WardBook has no customer with a product yet. Add one there first."
+    )
+    assert await page.get_by_label("PACS").is_disabled()
+    assert await page.get_by_role("button", name="Create account").is_disabled()
+
+
+async def test_before_lists(page):
+    """The submit button stays unavailable until the choices are populated."""
+    await page.route("**/signup.js", lambda route: route.abort(), times=1)
+    await page.goto("/sign-up")
+    assert await page.get_by_role("button", name="Create account").is_disabled()
+
+
+async def test_missing_choices(page):
+    """Even a direct submission before setup cannot silently choose an installation."""
+    await page.route("**/signup.js", lambda route: route.abort(), times=1)
+    await page.goto("/sign-up")
+    async with page.expect_navigation():
+        await page.locator("form").evaluate("form => form.submit()")
+    assert await page.get_by_label("Customer name").input_value() == ""
+    assert await page.get_by_label("Branch name").input_value() == ""
+    assert not await page.locator("input:checked").count()
+    submit = page.get_by_role("button", name="Create account")
+    await expect(submit).to_be_disabled()
+    await page.get_by_label("Customer name").select_option(NILE)
+    await expect(submit).to_be_enabled()
 
 
 @pytest.mark.parametrize("name", ["", "مé" * 5000], ids=["empty", "long"])
