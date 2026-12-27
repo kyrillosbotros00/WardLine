@@ -1,0 +1,433 @@
+"""Live chat through Chrome, the demo directory and the practice API."""
+
+import asyncio
+import json
+import logging
+from threading import Event
+from time import monotonic
+
+import httpx2
+import pytest
+from conftest import serving
+from playwright.async_api import expect
+
+from wardline.agents_link import Agents
+from wardline.practice import create_app as practice_app
+from wardline.web import create_app
+
+pytestmark = pytest.mark.anyio
+ACCOUNT = {
+    "name": "Mona Adel",
+    "email": "mona@nile.example",
+    "password": "practice",
+    "customer": "Nile Crest Hospital",
+    "branch": "Cairo",
+    "product": "PACS",
+}
+
+
+@pytest.fixture
+def replies(app):
+    """Hold real practice responses during checks that need a pending turn."""
+    ready = Event()
+    ready.set()
+    practice = practice_app("practice", 0)
+
+    @practice.middleware("http")
+    async def pause(request, call_next):
+        """Release replies independently of browser speed."""
+        response = await call_next(request)
+        await asyncio.to_thread(ready.wait)
+        return response
+
+    with serving(practice, access_log=False, log_config=None) as url:
+        app.state.chats.agents = Agents(url, "practice")
+        try:
+            yield ready
+        finally:
+            ready.set()
+
+
+@pytest.fixture
+def wardline(app, replies):
+    """Use the same shutdown limit as serve."""
+    with serving(
+        app, timeout_graceful_shutdown=1, access_log=False, log_config=None
+    ) as url:
+        yield url
+
+
+async def register(page, url, **fields):
+    """Sign up against the isolated directory."""
+    response = await page.request.post(
+        url + "/sign-up",
+        form=ACCOUNT | fields,
+        headers={"Origin": url},
+        max_redirects=0,
+    )
+    assert response.status == 303
+
+
+async def open_chat(page):
+    """Choose the menu action and wait for the frame."""
+    await page.locator("summary").click()
+    button = page.get_by_role("button", name="Live chat")
+    assert await button.is_enabled()
+    await button.click()
+    frame = page.frame_locator("iframe")
+    await expect(frame.get_by_label("Message", exact=True)).to_be_focused()
+    return frame
+
+
+async def ask(frame, text):
+    """Send with Enter."""
+    box = frame.get_by_role("textbox")
+    await box.fill(text)
+    await box.press("Enter")
+
+
+@pytest.mark.parametrize(
+    "product,paper,mine",
+    [
+        ("PACS", "rgb(32, 32, 34)", "rgb(184, 92, 0)"),
+        ("RIS", "rgb(255, 255, 255)", "rgb(46, 109, 164)"),
+    ],
+)
+async def test_layout_and_replies(page, wardline, product, paper, mine):
+    """Keep the product beside the chat on desktop and use its palette."""
+    await register(page, wardline, product=product, branch="Dubai")
+    await page.goto("/")
+    assert not page.frames[1:]
+    frame = await open_chat(page)
+    await expect(frame.get_by_role("log")).to_contain_text(
+        f"AI assistant for {product}"
+    )
+    await expect(frame.locator("main")).to_have_css("background-color", paper)
+    area = await page.locator(".image, .work").bounding_box()
+    pane = await page.locator("iframe").bounding_box()
+    assert area["x"] + area["width"] <= pane["x"] < 1280
+    await ask(frame, "How do I send a study?")
+    await expect(frame.get_by_text("How do I send a study?")).to_have_css(
+        "background-color", mine
+    )
+    await expect(frame.get_by_text("Practice reply. The real agents")).to_be_visible()
+    await expect(frame.get_by_text("Source:")).to_have_text(
+        [
+            f"Source: {product} manual, 4.2 Practice section, page 31",
+            f"Source: {product} manual, 4.3 Practice section, page 34",
+        ]
+    )
+    await page.set_viewport_size({"width": 390, "height": 800})
+    assert (await page.locator("iframe").bounding_box())["width"] == 390
+    await ask(frame, "كيف أرسل الدراسة؟")
+    await expect(frame.get_by_text("رد تجريبي")).to_have_css("direction", "rtl")
+
+
+async def test_drafts_and_replies(page, wardline):
+    """Preserve drafts on hide, clear them on New chat, and omit unrelated sources."""
+    await register(page, wardline)
+    await page.goto("/")
+    frame = await open_chat(page)
+    box = frame.get_by_role("textbox")
+    await box.fill("half")
+    await box.press("Shift+Enter")
+    await expect(box).to_have_value("half\n")
+    await frame.get_by_label("Close live chat").click()
+    await expect(page.locator("iframe")).to_be_hidden()
+    await open_chat(page)
+    await expect(box).to_have_value("half\n")
+    await ask(frame, "This is unclear")
+    await expect(frame.get_by_text("What exactly do you want to do?")).to_be_visible()
+    await ask(frame, "weather")
+    await expect(frame.get_by_text("I can only help")).to_be_visible()
+    await expect(frame.get_by_text("Source:")).to_have_count(0)
+    await box.fill("half")
+    await frame.get_by_text("New chat").click()
+    await expect(box).to_have_value("")
+    await expect(frame.get_by_role("log")).not_to_contain_text("weather")
+
+
+async def test_pending(page, wardline, replies):
+    """Reload a pending turn and type the next message without sending early."""
+    replies.clear()
+    await register(page, wardline)
+    await page.goto("/")
+    frame = await open_chat(page)
+    await ask(frame, "How do I send a study?")
+    typing = frame.get_by_text("Support is typing")
+    await expect(typing).to_be_visible()
+    await page.reload()
+    assert not page.frames[1:]
+    await open_chat(page)
+    await expect(typing).to_be_visible()
+    send = frame.get_by_label("Send", exact=True)
+    await expect(send).to_be_disabled()
+    await ask(frame, "weather")
+    await expect(frame.get_by_role("textbox")).to_have_value("weather")
+    await expect(frame.get_by_role("log")).not_to_contain_text("weather")
+    replies.set()
+    await expect(frame.get_by_text("The real agents")).to_have_count(1)
+    await send.click()
+    await expect(frame.get_by_text("I can only help")).to_be_visible()
+
+
+async def test_two_tabs(page, wardline, replies):
+    """Release both requests only once both tabs have submitted."""
+    replies.clear()
+    await register(page, wardline)
+    other = await page.context.new_page()
+    tabs = [page, other]
+    await asyncio.gather(*(tab.goto("/") for tab in tabs))
+    frames = await asyncio.gather(*(open_chat(tab) for tab in tabs))
+    barrier = asyncio.Barrier(2)
+
+    async def together(route):
+        """Synchronize outgoing requests before either can update the page."""
+        await barrier.wait()
+        await route.continue_()
+
+    await page.context.route("**/chat/messages", together)
+    async with asyncio.timeout(10):
+        await asyncio.gather(*(ask(frame, str(i)) for i, frame in enumerate(frames)))
+        for frame in frames:
+            await expect(frame.get_by_text("Support is typing")).to_be_visible()
+    sent = await frames[0].locator(".me p").inner_text()
+    loser = frames[1 - int(sent)]
+    await expect(loser.get_by_text("Wait for the reply first.")).to_be_visible()
+    await expect(loser.get_by_role("textbox")).to_have_value(str(1 - int(sent)))
+    replies.set()
+    for frame in frames:
+        await expect(frame.get_by_text("The real agents")).to_have_count(1)
+        await expect(frame.locator(".me p")).to_have_text([sent])
+
+
+async def test_literal_log_and_validation(page, wardline):
+    """Render pasted markup literally both live and on reload."""
+    await register(page, wardline)
+    await page.goto("/")
+    frame = await open_chat(page)
+    for text, reason in [
+        ("   ", "Write a message or add a screenshot."),
+        ("é" * 10001, "Write at most 10,000 characters."),
+    ]:
+        await ask(frame, text)
+        await expect(frame.get_by_role("alert")).to_have_text(reason)
+        await expect(frame.get_by_role("textbox")).to_have_value(text)
+    log = "\n".join(["log", "", "    مرحبا", "<script>window.ran=1</script>"] * 50)
+    await frame.get_by_role("textbox").fill("")
+    await page.keyboard.insert_text(log)
+    await frame.get_by_label("Send", exact=True).click()
+    for reload in [False, True]:
+        if reload:
+            await page.reload()
+            await open_chat(page)
+        await expect(frame.get_by_text("رد تجريبي")).to_be_visible()
+        bubble = frame.locator(".me p")
+        assert await bubble.text_content() == log
+        await expect(bubble).to_have_css("white-space", "pre-wrap")
+        assert not await bubble.evaluate("el => window.ran || el.childElementCount")
+
+
+@pytest.mark.parametrize("expired", [False, True])
+async def test_logout(page, wardline, app, expired):
+    """Navigate the whole window on expiry or revocation."""
+    await register(page, wardline)
+    await page.goto("/")
+    async with page.expect_response("**/chat/events*"):
+        await open_chat(page)
+    if expired:
+        # Start the two seconds only when the stream is open, even on a slow runner.
+        (key,) = app.state.logins
+        person_id, _ = app.state.logins[key]
+        app.state.logins[key] = person_id, monotonic() + 2
+    else:
+        other = await page.context.new_page()
+        await other.goto("/")
+        await other.locator("summary").click()
+        await other.get_by_text("Sign out").click()
+    await expect(page).to_have_url(wardline + "/sign-in", timeout=5000)
+
+
+async def test_signed_out_frame(page, wardline):
+    """Give a stale product page a top-level way back to sign-in."""
+    await register(page, wardline)
+    await page.goto("/")
+    await page.context.clear_cookies()
+    await page.locator("summary").click()
+    button = page.get_by_text("Live chat")
+    assert await button.is_enabled()
+    await button.click()
+    frame = page.frame_locator("iframe")
+    await expect(frame.get_by_text("You have been signed out.")).to_be_visible()
+    await frame.get_by_role("link", name="Sign in").click()
+    await expect(page).to_have_url(wardline + "/sign-in")
+
+
+async def test_foreign_frame(page, wardline, practice):
+    """A second loopback origin cannot embed even an authenticated chat."""
+    await register(page, wardline)
+    assert (await page.request.get("/chat")).status == 200
+    await page.goto(practice + "/")
+    await page.set_content(f'<iframe src="{wardline}/chat"></iframe>')
+    assert len(page.frames) == 2
+    assert page.frames[1].url.startswith("chrome-error://")
+
+
+async def test_chat_access_and_limits(page, wardline):
+    """Check ownership before streaming and enforce both body limits."""
+    client = page.request
+    headers = {"Origin": wardline}
+    assert (await client.get("/chat/events")).status == 401
+    assert (await client.post("/chat/messages", headers=headers)).status == 401
+    await register(page, wardline)
+    await page.goto("/chat")
+    cid = await page.locator("main").get_attribute("data-chat")
+    await client.post("/sign-out", headers=headers)
+    await register(page, wardline, email="other@nile.example")
+    assert (
+        await client.get(f"/chat/events?chat_id={cid}&after=0", timeout=5000)
+    ).status == 404
+    fields = {"chat_id": cid, "message_id": "1" * 32, "text": "hello"}
+    assert (
+        await client.post("/chat/messages", form=fields, headers=headers)
+    ).status == 404
+    for path, size in [
+        ("/chat/new", 65 * 1024),
+        ("/chat/messages", 12 * 1024**2),
+        ("/chat/messages/" + "1" * 32 + "/again", 12 * 1024**2),
+    ]:
+        assert (
+            await client.post(path, data=b"x" * size, headers=headers)
+        ).status == 413
+
+
+async def test_restart(browser, app, replies, database):
+    """Stop with a pending call and recover the saved message."""
+    replies.clear()
+    context = await browser.new_context()
+    page = await context.new_page()
+    try:
+        with serving(
+            app, timeout_graceful_shutdown=1, access_log=False, log_config=None
+        ) as url:
+            await register(page, url)
+            await page.goto(url)
+            frame = await open_chat(page)
+            await ask(frame, "interrupted")
+            await expect(frame.get_by_text("Support is typing")).to_be_visible()
+            start = monotonic()
+        assert monotonic() - start < 2
+
+        restarted = create_app(
+            database.parent,
+            app.state.wardbook,
+            app.state.chats.agents,
+        )
+        with serving(
+            restarted, timeout_graceful_shutdown=1, access_log=False, log_config=None
+        ) as url:
+            await page.request.post(
+                url + "/sign-in", form=ACCOUNT, headers={"Origin": url}
+            )
+            await page.goto(url)
+            await open_chat(page)
+            await expect(frame.get_by_text("interrupted")).to_be_visible()
+            await expect(frame.get_by_text("No reply.")).to_be_visible()
+            await expect(frame.get_by_label("Send", exact=True)).to_be_enabled()
+            await page.close()
+    finally:
+        await context.close()
+
+
+async def test_catch_up(page, wardline):
+    """One event carries every change since the last browser event id."""
+    await register(page, wardline)
+    assert (await page.goto("/chat")).status == 200
+    cid = await page.locator("main").get_attribute("data-chat")
+    for i in (1, 2):
+        await ask(page, f"unique {i}")
+        await expect(page.get_by_text("The real agents")).to_have_count(i)
+    (cookie,) = await page.context.cookies()
+    async with httpx2.AsyncClient(
+        base_url=wardline, cookies={cookie["name"]: cookie["value"]}
+    ) as client:
+        for last in ("0", "3"):
+            async with client.stream(
+                "GET",
+                f"/chat/events?chat_id={cid}&after=0",
+                headers={"Last-Event-ID": last},
+            ) as response:
+                lines = response.aiter_lines()
+                assert await anext(lines) == "retry: 1000"
+                assert await anext(lines) == ""
+                event = {}
+                async for line in lines:
+                    if not line:
+                        break
+                    name, value = line.split(": ", 1)
+                    event[name] = value
+                assert event["id"] == "6"
+                html = json.loads(event["data"])
+                assert ("unique 1" in html) == (last == "0")
+                assert "unique 2" in html and "The real agents" in html
+    bad = await page.request.get(
+        f"/chat/events?chat_id={cid}&after={'9' * 50}", timeout=5000
+    )
+    assert bad.status == 400
+
+
+async def test_retry_upload(page, wardline, caplog):
+    """Keep large uploads in memory, retry in place and reject malformed text."""
+    await register(page, wardline)
+    await page.goto("/chat")
+    cid = await page.locator("main").get_attribute("data-chat")
+    caplog.set_level(logging.DEBUG)
+    mid = "b" * 32
+    headers = {"Origin": wardline}
+    image = {
+        "name": "private.png",
+        "mimeType": "image/png",
+        "buffer": b"\x89PNG\r\n\x1a\n" + b"x" * 1048576,
+    }
+    response = await page.request.post(
+        "/chat/messages",
+        headers=headers,
+        multipart={
+            "chat_id": cid,
+            "message_id": mid,
+            "text": "busy private sample",
+            "screenshot": image,
+        },
+    )
+    assert response.status == 204
+    await expect(page.get_by_text("Not sent. Support is busy.")).to_be_visible()
+    response = await page.request.post(
+        f"/chat/messages/{mid}/again", headers=headers, multipart={"screenshot": image}
+    )
+    assert response.status == 204
+    await expect(page.get_by_text("The real agents")).to_be_visible()
+    await expect(page.locator(".me p")).to_have_text(["busy private sample"])
+    assert "private.png" not in await page.content()
+    for value in (
+        "private.png",
+        "busy private sample",
+        ACCOUNT["name"],
+        ACCOUNT["email"],
+    ):
+        assert value not in caplog.text
+    response = await page.request.post(
+        "/chat/messages",
+        headers=headers | {"Content-Type": "application/x-www-form-urlencoded"},
+        data=b"text=%ff",
+    )
+    assert response.status == 400
+
+
+async def test_new_chat_signed_out(page, wardline):
+    """A stale cookie on New chat must not leave an empty frame."""
+    await register(page, wardline)
+    await page.goto("/")
+    frame = await open_chat(page)
+    await page.context.clear_cookies()
+    await frame.get_by_text("New chat").click()
+    await expect(page).to_have_url(wardline + "/sign-in")

@@ -1,25 +1,32 @@
 """Account and product pages with server-side sessions adapted from WardBook."""
 
+import asyncio
 import logging
+import re
 import secrets
 from asyncio import Semaphore
+from contextlib import asynccontextmanager
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic
+from typing import Annotated
 from urllib.parse import parse_qsl
 
-from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from itsdangerous import BadData, URLSafeTimedSerializer
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.exceptions import ExceptionMiddleware
 
 from wardline.access import FieldError, add_person, check_password
 from wardline.agents_link import Agents
-from wardline.chat import Chats
+from wardline.chat import Chats, NotFound, Refused, Update
 from wardline.models import Person, open_database
 from wardline.wardbook_link import WardBook, WardBookDown
 
@@ -111,6 +118,12 @@ async def gate(request, call_next):
             if request.state.person:
                 return RedirectResponse("/", 303)
         elif not request.state.person:
+            if path == "/chat":
+                return templates.TemplateResponse(
+                    request, "signed_out.html", status_code=401
+                )
+            if path.startswith("/chat/"):
+                return Response(status_code=401)
             return logout(request)
     return await call_next(request)
 
@@ -121,9 +134,34 @@ async def failure(request, error):
     return Response(status_code=500)
 
 
+@asynccontextmanager
+async def lifespan(app):
+    """Recover unfinished turns on startup and cancel pending calls on exit."""
+    await app.state.chats.start()
+    try:
+        yield
+    finally:
+        await app.state.chats.stop()
+
+
+def body_limits(app):
+    """Allow a screenshot only on message and retry routes."""
+    small = RequestBodyLimitMiddleware(app, max_body_size=64 * 1024)
+    large = RequestBodyLimitMiddleware(app, max_body_size=11 * 1024**2)
+
+    async def dispatch(scope, receive, send):
+        """Select the limit before reading the first chunk."""
+        upload = scope.get("method") == "POST" and re.fullmatch(
+            r"/chat/messages(?:/[^/]+/again)?", scope["path"]
+        )
+        await (large if upload else small)(scope, receive, send)
+
+    return dispatch
+
+
 def create_app(folder: Path, wardbook: WardBook, agents: Agents, lifetime=12 * 3600):
     """Build one app with its own database, service links and live sessions."""
-    app = FastAPI(openapi_url=None)
+    app = FastAPI(openapi_url=None, lifespan=lifespan)
     app.state.sessions = open_database(folder / "wardline.db")
     app.state.wardbook = wardbook
     app.state.chats = Chats(app.state.sessions, agents)
@@ -131,7 +169,24 @@ def create_app(folder: Path, wardbook: WardBook, agents: Agents, lifetime=12 * 3
     app.state.signer = URLSafeTimedSerializer(secrets.token_bytes(32))
     app.state.logins = {}
     app.state.password_slots = Semaphore(2)
-    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=64 * 1024)
+
+    @app.exception_handler(NotFound)
+    async def missing(request, error):
+        """Hide the distinction between absent and foreign conversations."""
+        return Response(status_code=404)
+
+    @app.exception_handler(Refused)
+    async def refused(request, error):
+        """Return only the engine's explanation for the composer."""
+        return Response(error.message, status_code=400, media_type="text/plain")
+
+    @app.middleware("http")
+    async def consume(request, call_next):
+        """Apply the limit even when the route ignores its body."""
+        await request.body()
+        return await call_next(request)
+
+    app.add_middleware(body_limits)
     app.middleware("http")(gate)
     app.add_middleware(ExceptionMiddleware, handlers={Exception: failure})
 
@@ -140,11 +195,14 @@ def create_app(folder: Path, wardbook: WardBook, agents: Agents, lifetime=12 * 3
         """Prevent caching, external resources and framing."""
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
-        response.headers["X-Frame-Options"] = "DENY"
+        chat = request.scope["path"] == "/chat"
+        ancestors = "'self'" if chat else "'none'"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN" if chat else "DENY"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
             "default-src 'none'; style-src 'self'; script-src 'self'; "
-            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+            "form-action 'self'; frame-src 'self'; connect-src 'self'; "
+            f"frame-ancestors {ancestors}; base-uri 'none'"
         )
         return response
 
@@ -290,3 +348,109 @@ def product(request: Request):
     return templates.TemplateResponse(
         request, "product.html", {"person": request.state.person}
     )
+
+
+@pages.get("/chat")
+async def chat_page(request: Request):
+    """Open the latest conversation at the cursor of the rendered messages."""
+    person = request.state.person
+    chats = request.app.state.chats
+    chat = await chats.latest(person.id)
+    update = await chats.read(person.id, chat.id)
+    return templates.TemplateResponse(
+        request, "chat.html", {"person": person, "update": update}
+    )
+
+
+@pages.post("/chat/new")
+async def new_chat(request: Request):
+    """Start with a clean composer even if the current chat is empty."""
+    await request.app.state.chats.new(request.state.person.id)
+    return RedirectResponse("/chat", 303)
+
+
+async def message_fields(request):
+    """Keep the optional file entirely in memory and discard its name."""
+    if not await request.body():
+        return {}, None
+    if (
+        not request.headers.get("content-type", "")
+        .lower()
+        .startswith("multipart/form-data")
+    ):
+        fields, _ = await read_form(request)
+        return fields, None
+    parser = MultiPartParser(
+        request.headers, request.stream(), max_files=1, max_fields=3
+    )
+    parser.spool_max_size = 0
+    try:
+        form = await parser.parse()
+    except MultiPartException, ValueError:
+        raise HTTPException(400) from None
+    try:
+        fields = dict(form)
+        image = fields.pop("screenshot", None)
+        if any(not isinstance(value, str) for value in fields.values()):
+            raise HTTPException(400)
+        if image is not None and not isinstance(image, UploadFile):
+            raise HTTPException(400)
+        return fields, await image.read() if image else None
+    finally:
+        await form.close()
+
+
+@pages.post("/chat/messages")
+async def send_message(request: Request):
+    """Accept a turn before waiting for the agents."""
+    fields, image = await message_fields(request)
+    await request.app.state.chats.send(
+        request.state.person.id,
+        fields.get("chat_id", ""),
+        fields.get("message_id", ""),
+        fields.get("text", ""),
+        image,
+    )
+    return Response(status_code=204)
+
+
+@pages.post("/chat/messages/{message_id}/again")
+async def retry(request: Request, message_id: str):
+    """Resubmit the same saved turn."""
+    _, image = await message_fields(request)
+    await request.app.state.chats.send_again(request.state.person.id, message_id, image)
+    return Response(status_code=204)
+
+
+async def subscription(request: Request, chat_id: str, after: str = "0"):
+    """Check login, ownership and the SQLite cursor before sending headers."""
+    if not request.state.person:
+        raise HTTPException(401)
+    cursor = request.headers.get("last-event-id", after)
+    if not re.fullmatch("[0-9]{1,19}", cursor) or int(cursor) >= 2**63:
+        raise HTTPException(400)
+    return await request.app.state.chats.read(
+        request.state.person.id, chat_id, int(cursor)
+    )
+
+
+@pages.get("/chat/events", response_class=EventSourceResponse)
+async def events(request: Request, update: Annotated[Update, Depends(subscription)]):
+    """Send one complete set of changed messages and recheck the session while idle."""
+    state = request.app.state
+    key = login_key(request)
+    person_id = request.state.person.id
+    template = templates.get_template("messages.html")
+    yield ServerSentEvent(retry=1000)
+    while state.logins.get(key, (None, 0))[1] > monotonic():
+        if update.messages:
+            yield ServerSentEvent(
+                id=str(update.change), data=template.render(update=update)
+            )
+        try:
+            async with asyncio.timeout(0.5):
+                update = await state.chats.changes(
+                    person_id, update.chat.id, update.change
+                )
+        except TimeoutError:
+            update = update._replace(messages=[])
