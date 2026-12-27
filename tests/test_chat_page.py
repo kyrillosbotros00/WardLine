@@ -431,3 +431,55 @@ async def test_new_chat_signed_out(page, wardline):
     await page.context.clear_cookies()
     await frame.get_by_text("New chat").click()
     await expect(page).to_have_url(wardline + "/sign-in")
+
+
+async def test_repeated_long_messages(page, wardline):
+    """Keep identical full-length turns distinct and readable on a phone."""
+    await register(page, wardline)
+    await page.set_viewport_size({"width": 390, "height": 800})
+    await page.goto("/")
+    frame = await open_chat(page)
+    await ask(frame, "")
+    await expect(frame.get_by_role("alert")).to_have_text(
+        "Write a message or add a screenshot."
+    )
+    await expect(frame.locator(".said")).to_have_count(0)
+
+    text = "éس📝a" * 2500
+    for count in (1, 2):
+        await expect(frame.get_by_label("Send", exact=True)).to_be_enabled()
+        await ask(frame, text)
+        await expect(frame.locator(".them p")).to_have_count(count)
+        await expect(frame.get_by_role("textbox")).to_have_value("")
+    await page.reload()
+    await open_chat(page)
+    assert await frame.locator(".me p").all_text_contents() == [text, text]
+    await expect(frame.locator(".them p")).to_have_count(2)
+    assert await frame.get_by_role("log").evaluate(
+        "log => log.scrollWidth <= log.clientWidth"
+    )
+
+
+async def test_reply_while_hidden(page, wardline, replies):
+    """Show a reply received behind the product without losing the next draft."""
+    replies.clear()
+    await register(page, wardline)
+    await page.goto("/")
+    frame = await open_chat(page)
+    await ask(frame, "This is unclear")
+    await expect(frame.get_by_text("Support is typing")).to_be_visible()
+    box = frame.get_by_role("textbox")
+    await expect(box).to_have_value("")
+    await box.fill("Écran de contrôle")
+    await frame.get_by_label("Close live chat").click()
+    await expect(page.locator("iframe")).to_be_hidden()
+    replies.set()
+    await expect(frame.locator(".them p")).to_have_count(1)
+    await open_chat(page)
+    await expect(frame.get_by_text("What exactly do you want to do?")).to_be_visible()
+    await expect(box).to_have_value("Écran de contrôle")
+    await box.press("Enter")
+    await expect(frame.locator(".me p")).to_have_text(
+        ["This is unclear", "Écran de contrôle"]
+    )
+    await expect(frame.locator(".them p")).to_have_count(2)
