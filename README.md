@@ -8,7 +8,7 @@ Run the tests with `uv run pytest` and check style with `uv run ruff check`. Bro
 
 Set `WARDBOOK_URL` to a demo WardBook and `WARDBOOK_TOKEN` to its `live-chat` token. Set `AGENTS_TOKEN` to the shared secret and `WARDLINE_DATA` to a private data folder. The default folder is `data`. The default URLs are `http://localhost:8001` for WardBook and `http://localhost:8003` for `AGENTS_URL`.
 
-Run `uv run wardline serve` and open [Sign up](http://localhost:8002/sign-up). Choose a customer, branch and product. Open **About** under your name to see the version. **Live chat** is disabled until the chat page is connected.
+Run `uv run wardline serve` and open [Sign up](http://localhost:8002/sign-up). Choose a customer, branch and product. If an installation disappears during sign-up, choose an available replacement before submitting again. Open **About** under your name to see the version. **Live chat** is disabled until the chat page is connected.
 
 The chat engine saves messages and replies in SQLite. It forwards screenshots without saving them. If a call is interrupted or a reply cannot be saved, the person can retry with the same message ID. Run `uv run pytest tests/test_chat.py` to exercise the engine without pages.
 

@@ -187,12 +187,12 @@ async def signup_form(request, form, field="", error=""):
         places = {}
         if not error:
             field, error = "product", DOWN
-    if not places and form:
-        places = {
-            form.get("customer", ""): {
-                form.get("branch", ""): [form.get("product", "")]
+        if form:
+            places = {
+                form.get("customer", ""): {
+                    form.get("branch", ""): [form.get("product", "")]
+                }
             }
-        }
     return templates.TemplateResponse(
         request,
         "signup.html",
