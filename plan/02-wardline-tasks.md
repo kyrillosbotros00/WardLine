@@ -467,11 +467,11 @@ The errors are `Refused`, with a `message` for the person, and `NotFound`.
 | Stop the server with a chat open and a message waiting, start it, sign in | It stops within 2 seconds, and the message is there |
 | Send 65 KiB to `/chat/new`, then 12 MB to `/chat/messages` | 413 both times |
 
-- [ ] Write the tests and see them fail
-- [ ] Build the page, the live connection and the two scripts
-- [ ] See the tests pass
-- [ ] Compare the chat with the mockup in a browser, in PACS and RIS, at 390 and 1280 pixels
-- [ ] Commit "feat: chat page with live replies"
+- [x] Write the tests and see them fail
+- [x] Build the page, the live connection and the two scripts
+- [x] See the tests pass
+- [x] Compare the chat with the mockup in a browser, in PACS and RIS, at 390 and 1280 pixels
+- [x] Commit "feat: chat page with live replies"
 
 ## Task 7: Screenshots, "Did this help?" and tickets
 
