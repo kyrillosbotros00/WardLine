@@ -3,35 +3,129 @@ const log = document.querySelector('.log');
 const typing = document.querySelector('.typing');
 const form = document.querySelector('.write');
 const box = form.querySelector('textarea');
-const send = form.querySelector('button');
+const send = form.querySelector('.main');
 const error = form.querySelector('[role=alert]');
 const clock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+const preview = form.querySelector('.preview');
+const image = preview.querySelector('img');
+const picker = form.querySelector('input');
+const pictures = new Map();
+const retries = new WeakMap();
+let warningRow = null;
+let picture = null;
+let checking = null;
+let attempt = null;
 let submitting = false;
 let pending = '';
-let attempt = null;
+
+function warn(reason, row = null) {
+  warningRow = row;
+  error.textContent = reason;
+  error.hidden = false;
+}
+
+function removePicture() {
+  checking = picture = null;
+  URL.revokeObjectURL(image.src);
+  image.removeAttribute('src');
+  preview.hidden = true;
+}
+
+async function attach(file) {
+  if (!file || form.hidden) return;
+  checking = null;
+  error.hidden = true;
+  if (file.size > 10485760) {
+    refresh();
+    return warn('The screenshot is larger than 10 MB.');
+  }
+  checking = file;
+  refresh();
+  const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer()).toHex();
+  if (checking !== file) return;
+  checking = null;
+  refresh();
+  const type = bytes === '89504e470d0a1a0a' ? 'image/png'
+    : bytes.startsWith('ffd8ff') ? 'image/jpeg' : '';
+  if (!type) return warn('Add a PNG or JPEG image.');
+  removePicture();
+  picture = file.slice(0, file.size, type);
+  image.src = URL.createObjectURL(picture);
+  preview.hidden = false;
+}
+
+form.querySelector('.clip').onclick = () => picker.click();
+picker.onchange = () => {
+  attach(picker.files[0]);
+  picker.value = '';
+};
+preview.querySelector('button').onclick = () => {
+  removePicture();
+  error.hidden = true;
+  refresh();
+  box.focus();
+};
+chat.onpaste = event => {
+  if (!event.clipboardData.files.length) return;
+  event.preventDefault();
+  attach(event.clipboardData.files[0]);
+};
+chat.ondragover = event => event.preventDefault();
+chat.ondrop = event => {
+  event.preventDefault();
+  attach(event.dataTransfer.files[0]);
+};
 
 function confirmed() {
   if (box.value === attempt.text) box.value = '';
+  if (attempt.picture && picture === attempt.picture) removePicture();
+  if (attempt.picture) pictures.set(attempt.id, attempt.picture);
   attempt = null;
   error.hidden = true;
 }
 
+function acceptRetry(row) {
+  const file = retries.get(row);
+  if (!file) return;
+  retries.delete(row);
+  pictures.set(row.id.slice(2), file);
+  if (picture === file) removePicture();
+}
+
 function refresh() {
+  if (warningRow && !warningRow.isConnected) error.hidden = true;
   for (const time of log.querySelectorAll('time:empty')) {
     time.textContent = clock.format(new Date(time.dateTime));
+  }
+  if (log.querySelector('.stub')) {
+    form.hidden = true;
+    box.value = '';
+    attempt = null;
+    removePicture();
+    pictures.clear();
+    log.querySelectorAll('.them .asks:has(button), .failed button').forEach(el => el.remove());
+    log.querySelector('#restart button').focus();
   }
   typing.hidden = !log.querySelector('[data-state=waiting]');
   if (attempt && document.getElementById('m-' + attempt.id)) confirmed();
   if (pending && document.getElementById('m-' + pending)) pending = '';
-  send.disabled = submitting || !!pending || !typing.hidden;
+  for (const id of pictures.keys()) {
+    if (document.getElementById('m-' + id)?.dataset.state === 'answered') pictures.delete(id);
+  }
+  send.disabled = submitting || !!pending || !typing.hidden || !!checking;
+  for (const button of log.querySelectorAll('[value=again], [value=ticket]')) {
+    button.disabled = send.disabled || button.closest('.asks').hasAttribute('aria-busy');
+  }
   log.scrollTop = log.scrollHeight;
 }
 
 document.querySelector('.shut').onclick = () => parent.postMessage('close', location.origin);
 window.addEventListener('message', event => {
   if (event.origin !== location.origin || event.source !== parent || event.data !== 'show') return;
-  if (chat.dataset.ticket || log.querySelector('[data-kind=ticket]')) location.reload();
-  else {
+  if (form.hidden) {
+    events.close();
+    location.reload();
+  } else {
     box.focus();
     refresh();
   }
@@ -54,14 +148,47 @@ events.onmessage = event => {
   template.innerHTML = JSON.parse(event.data);
   for (const message of [...template.content.children]) {
     const old = document.getElementById(message.id);
-    if (old) old.replaceWith(message);
-    else typing.before(message);
+    if (old) {
+      acceptRetry(old);
+      old.replaceWith(message);
+    } else typing.before(message);
   }
   refresh();
 };
 events.onerror = () => {
   if (events.readyState === EventSource.CLOSED) top.location.href = '/sign-in';
 };
+
+function newId() {
+  return crypto.getRandomValues(new Uint8Array(16)).toHex();
+}
+
+function fields(values, file) {
+  if (!file) return new URLSearchParams(values);
+  const data = new FormData();
+  for (const [key, value] of Object.entries(values)) data.set(key, value);
+  data.set('screenshot', file, file.type === 'image/png' ? 'screenshot.png' : 'screenshot.jpg');
+  return data;
+}
+
+async function post(path, body, row) {
+  error.hidden = true;
+  try {
+    const response = await fetch('/chat/messages' + path, { method: 'POST', body });
+    if (response.status === 401) top.location.href = '/sign-in';
+    if (response.ok) return true;
+    if (response.status === 400) {
+      const reason = await response.text();
+      if (row ? row.isConnected : attempt) warn(reason, row);
+      return false;
+    }
+    if (response.status === 404 && path) return false;
+  } catch {
+    // A live event can confirm a write even if its HTTP response was lost.
+  }
+  if (row ? row.isConnected : attempt) warn('Not saved. Try again in a moment.', row);
+  return false;
+}
 
 box.onkeydown = event => {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -72,34 +199,48 @@ box.onkeydown = event => {
 form.onsubmit = async event => {
   event.preventDefault();
   if (send.disabled) return;
-  submitting = send.disabled = true;
-  error.hidden = true;
+  submitting = true;
+  refresh();
   const text = box.value;
-  if (attempt?.text !== text) {
-    attempt = { text, id: crypto.getRandomValues(new Uint8Array(16)).toHex() };
+  if (attempt?.text !== text || attempt.picture !== picture) {
+    attempt = { text, picture, id: newId() };
   }
   const { id } = attempt;
-  const body = new URLSearchParams({ chat_id: chat.dataset.chat, message_id: id, text });
-  try {
-    const response = await fetch('/chat/messages', { method: 'POST', body });
-    if (response.status === 401) top.location.href = '/sign-in';
-    else if (response.ok) {
-      pending = id;
-      if (attempt) confirmed();
-    } else {
-      error.textContent = await response.text();
-      error.hidden = false;
-    }
-  } catch {
-    if (!attempt) return;
-    error.textContent = 'Not saved. Try again in a moment.';
-    error.hidden = false;
-  } finally {
-    submitting = false;
-    refresh();
-    box.focus();
+  const body = fields({ chat_id: chat.dataset.chat, message_id: id, text }, picture);
+  if (await post('', body) && attempt) {
+    pending = id;
+    confirmed();
   }
+  submitting = false;
+  refresh();
+  box.focus();
 };
 
+log.onclick = async event => {
+  const button = event.target.closest('.asks button');
+  if (!button || button.disabled) return;
+  const row = button.closest('.said');
+  const id = row.id.slice(2);
+  const action = button.value;
+  const again = action === 'again';
+  const ticket = action === 'ticket';
+  const file = again && row.querySelector('.shot') ? pictures.get(id) || picture : null;
+  const route = again || ticket ? action : 'rating';
+  const data = again ? {} : ticket ? { message_id: newId() } : { rating: action };
+  const group = button.closest('.asks');
+  group.setAttribute('aria-busy', 'true');
+  for (const choice of group.querySelectorAll('button')) choice.disabled = true;
+  if (again || ticket) submitting = true;
+  refresh();
+  if (file) retries.set(row, file);
+  const ok = await post('/' + id + '/' + route, fields(data, file), row);
+  if (again || ticket) submitting = false;
+  if (ok && !form.hidden) acceptRetry(row);
+  if (!ok) {
+    group.removeAttribute('aria-busy');
+    for (const choice of group.querySelectorAll('button')) choice.disabled = false;
+  }
+  refresh();
+};
 refresh();
 box.focus();
