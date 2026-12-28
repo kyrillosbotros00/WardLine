@@ -163,6 +163,7 @@ The chat opens beside the content and never covers it, because nothing should hi
 | **Refusal** | A short, polite text | The safety checks |
 
 - **Whole answers.** An answer appears complete, not word by word. It has to pass the agents' checks first, and showing it earlier would show unchecked text. Until then the chat shows "Support is typing".
+- **Images in a reply.** Any reply can bring up to 10 images, for example the steps from the manual. They stand one below the other, under the text and above the sources, never wider than the message. A click opens one in full size in a new tab. The agents take them from the manuals and never send back a person's own screenshot.
 - **"Did this help?"** Both answers are recorded. After No, the chat asks "Open a ticket for an engineer?", with "Open ticket" and "No, thanks".
 - **A ticket ends the chat.** So a chat never makes two tickets, and the engineer gets the whole conversation. The person can start a new chat.
 - **Ticket status.** Open, In progress or Closed, read from WardBook each time the chat is opened.
@@ -191,7 +192,8 @@ The first three and the restart also show **Send again**. It works at once and u
 
 - The customer name, the branch name and the version are copies, refreshed at each sign-in. The `Id` is what counts, so correcting a name in WardBook breaks nobody's account.
 - The version stands in for what a real product reports. The real one will report it each time the chat opens, so there it is always current.
-- **Not stored:** the screenshot itself. Country, zone and contract stay in WardBook, where the agents read them.
+- **Images from the agents:** kept with their message, so they are still there after a reload.
+- **Not stored:** the person's screenshot. Country, zone and contract stay in WardBook, where the agents read them.
 
 ## 6. The link to WardBook
 
@@ -232,6 +234,7 @@ Until your agents are ready, a small practice program answers the two calls, so 
 | "problem" | A ticket, always with the number 00001001 |
 | "weather" | A refusal |
 | "limit" or "busy" | The two "Not sent" cases |
+| "picture" | The practice answer with two practice images |
 | Anything else | An answer with two sources, in Arabic if the message is in Arabic |
 
 - **Tickets.** 00001001 is an open ticket in WardBook's demo data, so the chat can show its real status. "Open ticket" after an answer gives the same number. Real tickets come with your agents, because opening them is their work.
@@ -242,6 +245,7 @@ Until your agents are ready, a small practice program answers the two calls, so 
 - **Sign-in** starts from WardBook's finished code, copied and adapted. It already has sessions kept on the server, forms accepted only from our own pages, the same message for a wrong email and a wrong password, and size limits.
 - **Own chats only.** Nobody can open another person's chat, even with its address.
 - **Screenshots** are passed on and forgotten. They are never saved or logged. Their file names are dropped too, because they can contain a patient's name.
+- **Images from the agents** are saved, and only the person who owns the chat can open them. WardLine takes only PNG and JPEG, so an image can't run anything.
 - **Typed text** can contain patient data. It stays in WardLine's own database and never appears in logs. The chat asks people to leave out patient names, and the agents mask what gets through.
 - **Text is shown as text.** Nothing that a person or the agents write can run.
 - **Tokens** for WardBook and the agents stay on the server.

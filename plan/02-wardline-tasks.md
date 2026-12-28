@@ -12,7 +12,7 @@ One task at a time, in this order. Each task ends with something that works and 
 
 **Status:** ready to build. This file has no code: tests are described in words, with exact values.
 
-## The eight tasks
+## The nine tasks
 
 | # | Task | When it is done, you can |
 |---|---|---|
@@ -24,8 +24,9 @@ One task at a time, in this order. Each task ends with something that works and 
 | 6 | Chat page with live replies | Ask a question and watch the reply arrive |
 | 7 | Screenshots, "Did this help?" and tickets | Report a problem and follow its ticket |
 | 8 | Container and README | Start everything with one command |
+| 9 | Images from the agents | See images from the manual in a reply |
 
-The order is the one you chose for WardBook: devops, then database and backend, then frontend. In the design's build order, tasks 1 and 2 are step 1, tasks 3 and 4 are step 2, tasks 5 to 7 are step 3, and task 8 is step 4.
+The order is the one you chose for WardBook: devops, then database and backend, then frontend. In the design's build order, tasks 1 and 2 are step 1, tasks 3 and 4 are step 2, tasks 5 to 7 are step 3, and task 8 is step 4. Task 9 was added on 28 December 2026, after the first eight were finished.
 
 ## Global Constraints
 
@@ -58,6 +59,7 @@ The order is the one you chose for WardBook: devops, then database and backend, 
 | `src/wardline/web.py`, `templates/`, `static/` | The pages, one style sheet and three short scripts | 5 to 7 |
 | `tests/conftest.py` | Starts WardBook, the practice program, WardLine and Chrome for the tests | 1, 2, 3, 5 |
 | `Dockerfile`, `compose.yaml`, `README.md` | Starting it anywhere | 8 |
+| `src/wardline/practice-1.png`, `practice-2.png` | The practice program's images | 9 |
 
 ## Review Focus
 
@@ -549,6 +551,72 @@ The errors are `Refused`, with a `message` for the person, and `NotFound`.
 - [x] Write the files
 - [x] Run every check in the table
 - [x] Commit "feat: container and README"
+
+## Task 9: Images from the agents
+
+Added on 28 December 2026. Until now a reply is only text, and a reply with images is refused as a whole.
+
+**Goal:** the agents can send one or more images with a reply, and the person sees them in the chat, also after a reload.
+
+**Approach:** the images travel inside the reply as Base64. The other way, a link that WardLine fetches, was dropped: it is one more call that can fail, and the agents would have to host the images.
+
+**Files:** extend `models.py`, `agents_link.py`, `practice.py`, `chat.py`, `web.py`, `templates/messages.html`, `static/style.css`, `static/chat.js`, `tests/test_agents_api.py`, `.dockerignore` and `README.md`. Bring `docs/agents-api.md` up to date with `plan/02-wardline-api.md`. Create `src/wardline/practice-1.png`, `src/wardline/practice-2.png` and `tests/test_chat_images.py`.
+
+| Address | What it does |
+|---|---|
+| `GET /chat/messages/` + message id + `/images/` + number | One image of this reply, counted from 1, for the person who owns the chat. For every other signed-in person, and for a number that doesn't exist, 404 |
+
+**Decisions**
+
+- `Reply` gets the optional part `images`. It is an empty list when it is missing, so agents that don't know it keep working unchanged. At most 10 images. The limit of 10 MB counts one image itself, not its Base64 text. Kind and size are checked as for a screenshot: by the first bytes, not by a name. One wrong image makes the whole reply invalid, so nobody reads half of an explanation.
+- The images have a table of their own with the message's id, the number and the bytes. WardLine creates missing tables when it starts, so a database from before this task keeps its people and chats. The reply and its images are saved in one transaction. The bytes aren't read when only messages are listed.
+- Images can also come with the ticket that "Open ticket" brings.
+- The page gets each image from its address, never inside the live update. `img-src` in the page's rules also allows WardLine itself, and nothing else.
+- The images stand one below the other in the agents' order, under the text and above the sources. Each is at most as wide as the message and 20rem high, in its own proportions, and is a link that opens the full size in a new tab. Its description is "Image 1 of 2 from support, opens in a new tab", with its own numbers.
+- The chat stays at its newest message when an image finishes loading. If the person has scrolled up meanwhile, it doesn't move.
+- `practice-1.png` and `practice-2.png` are two small invented screens, about 800 by 500 pixels, with the words "Practice image 1" and "Practice image 2". They name no real product. `.dockerignore` lets them into the container's image.
+- The practice program sends both with its usual answer when the message contains "picture". The other words come first, in the order of the design's table.
+- The README names the word "picture" next to the others.
+
+**Tests.** The pages in Chrome, with the real WardBook and the practice program. Replies that the practice program never sends come from a small test server
+
+| Do | Expect |
+|---|---|
+| Ask "Show me a picture" | The practice text, image 1, image 2, then the sources and "Did this help?" |
+| Reload, then close the chat and open it, then restart WardLine | Both images each time, in the same order |
+| Have a second tab open while the reply arrives | Both images in both tabs |
+| Click the second image | A new tab with that image in full size. The chat stays open |
+| Send replies of the kinds question, refusal and ticket with images, and "Open ticket" with an image | The images under each text |
+| Send one image, then 10, then 11 | One, ten, then "No reply. Support can't be reached right now." |
+| Send a JPEG, a very wide, a very tall and a 1 pixel image in one reply, at 390 and 1280 pixels, in PACS and RIS | Nothing is cut off or stretched, and the page never scrolls sideways |
+| Send a reply without `images`, then one with an empty list | Both show as before, without an empty frame |
+| Send a good image together with a GIF, an SVG, an empty text, broken Base64, a `data:` address, and a PNG of 10 MB and one byte, one after the other | "No reply. Support can't be reached right now." and nothing saved. "Send again" works |
+| Send a PNG of exactly 10 MB | It shows |
+| Open an image's address as another person, signed out, and with an unknown id | 404, the sign-in page, 404 |
+| Open the numbers 0, 3 and "x" of a reply with two images, and number 1 of a message without images | 404 |
+| Look at the headers of an image | The right type, `nosniff`, `no-store` |
+| Start with a database file made before this task | Its people, chats and messages are there, and new images are saved |
+| Send a screenshot with the text "picture" | The practice images show. The data folder doesn't contain the screenshot |
+| Let the images load slowly, once at the newest message and once scrolled up | It stays at the newest message. Scrolled up, it doesn't move |
+| Choose "Yes" under an answer with images | "Thanks. That's noted.", and the images stay |
+| Reach and open each image with the keyboard only | It works, and the focus can be seen |
+| Send the same message id twice to the practice program | The same reply with the same images |
+| Run the API check against the practice program, then against agents that never send `images` | Both pass. A copy that sends a GIF is caught |
+| Read the log after all of this | No name, email, message text, token or image |
+
+**Check with Docker.** Workers can't use Docker, so the supervisor runs this one as in task 8
+
+| Do | Expect |
+|---|---|
+| Start the version before this task, sign up and ask. Then start this version on the same volume and ask "Show me a picture" | The person and the old chat are still there, and both images show |
+
+- [ ] Write the tests and see them fail
+- [ ] Build the reply's images, their table, their address and the practice images
+- [ ] Show them in the chat
+- [ ] See the tests pass
+- [ ] Look at them in a browser, in PACS and RIS, at 390 and 1280 pixels
+- [ ] Run the check with Docker
+- [ ] Commit "feat: images from the agents"
 
 ---
 

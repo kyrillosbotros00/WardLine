@@ -9,9 +9,9 @@ These are the rules for everyone who works here. GPT-6.3 workers build, test and
 ## Read before any work
 
 1. `plan/02-wardline-design.md`: what to build. The user approved it.
-2. `plan/02-wardline-tasks.md`: eight tasks, each with exact checks. Read the introduction and your task.
-3. `plan/02-wardline-api.md`, for tasks 3, 4 and 7: the two calls between WardLine and the agents.
-4. `plan/02-wardline-mockup.html`, for tasks 5, 6 and 7: the model for every page, its words and its colours.
+2. `plan/02-wardline-tasks.md`: nine tasks, each with exact checks. Read the introduction and your task.
+3. `plan/02-wardline-api.md`, for tasks 3, 4, 7 and 9: the two calls between WardLine and the agents.
+4. `plan/02-wardline-mockup.html`, for tasks 5, 6, 7 and 9: the model for every page, its words and its colours.
 
 If they disagree, follow this order: the user's latest message, your brief, this file, the design, the API, the task list, the mockup.
 
