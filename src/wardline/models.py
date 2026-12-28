@@ -6,7 +6,13 @@ from secrets import token_hex
 from stat import S_IWOTH
 
 from sqlalchemy import JSON, URL, ForeignKey, Index, UniqueConstraint, create_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    mapped_column,
+    relationship,
+    sessionmaker,
+)
 
 
 class Base(DeclarativeBase):
@@ -78,6 +84,7 @@ class Message(Base):
     kind: Mapped[str]
     text: Mapped[str]
     sources: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    images: Mapped[list[Image]] = relationship(order_by="Image.number")
     screenshot: Mapped[bool] = mapped_column(default=False)
     about: Mapped[str | None] = mapped_column(ForeignKey("message.id"))
     state: Mapped[str | None] = mapped_column()
@@ -90,3 +97,13 @@ class Message(Base):
         UniqueConstraint("chat_id", "number"),
         Index("one_waiting", chat_id, unique=True, sqlite_where=state == "waiting"),
     )
+
+
+class Image(Base):
+    """One numbered image belonging to a support reply."""
+
+    __tablename__ = "image"
+
+    message_id: Mapped[str] = mapped_column(ForeignKey("message.id"), primary_key=True)
+    number: Mapped[int] = mapped_column(primary_key=True)
+    data: Mapped[bytes] = mapped_column(deferred=True)
