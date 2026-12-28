@@ -610,13 +610,13 @@ Added on 28 December 2026. Until now a reply is only text, and a reply with imag
 |---|---|
 | Start the version before this task, sign up and ask. Then start this version on the same volume and ask "Show me a picture" | The person and the old chat are still there, and both images show |
 
-- [ ] Write the tests and see them fail
-- [ ] Build the reply's images, their table, their address and the practice images
-- [ ] Show them in the chat
-- [ ] See the tests pass
-- [ ] Look at them in a browser, in PACS and RIS, at 390 and 1280 pixels
-- [ ] Run the check with Docker
-- [ ] Commit "feat: images from the agents"
+- [x] Write the tests and see them fail
+- [x] Build the reply's images, their table, their address and the practice images
+- [x] Show them in the chat
+- [x] See the tests pass
+- [x] Look at them in a browser, in PACS and RIS, at 390 and 1280 pixels
+- [x] Run the check with Docker
+- [x] Commit "feat: images from the agents"
 
 ---
 
