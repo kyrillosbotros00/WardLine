@@ -9,10 +9,10 @@ from typing import NamedTuple
 from weakref import WeakValueDictionary
 
 from sqlalchemy import func, select, text
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import selectinload, sessionmaker
 
-from wardline.agents_link import Agents, NotSent
-from wardline.models import Chat, Message, Person
+from wardline.agents_link import IMAGE_HEADERS, MAX_IMAGE, Agents, NotSent
+from wardline.models import Chat, Image, Message, Person
 
 # SQLAlchemy hides bound parameters but still traces returned rows at DEBUG.
 logging.getLogger("sqlalchemy.engine.Engine").addFilter(
@@ -76,9 +76,9 @@ def _image(image):
     """Check the bytes without accepting a filename."""
     if image is None:
         return
-    if len(image) > 10485760:
+    if len(image) > MAX_IMAGE:
         raise Refused("The screenshot is larger than 10 MB.")
-    if not image.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
+    if not image.startswith(IMAGE_HEADERS):
         raise Refused("Add a PNG or JPEG image.")
 
 
@@ -167,11 +167,29 @@ class Chats:
             rows = db.scalars(
                 select(Message)
                 .where(Message.chat_id == chat_id, Message.change > after)
+                .options(selectinload(Message.images))
                 .order_by(Message.number)
             ).all()
             for row in rows:
                 row.retry_id = self._retry_ids.get(row.id, "")
             return Update(chat, rows, max((r.change for r in rows), default=after))
+
+    def image(self, person_id, message_id, number):
+        """Select the bytes only for an image in this person's chat."""
+        with self.sessions() as db:
+            data = db.scalar(
+                select(Image.data)
+                .join(Message)
+                .join(Chat)
+                .where(
+                    Chat.person_id == person_id,
+                    Image.message_id == message_id,
+                    Image.number == number,
+                )
+            )
+            if data is None:
+                raise NotFound
+            return data
 
     async def changes(self, person_id, chat_id, after):
         """Catch up before sleeping so reconnects cannot miss a commit."""
@@ -288,6 +306,10 @@ class Chats:
                     kind=reply.kind,
                     text=reply.text,
                     sources=reply.sources,
+                    images=[
+                        Image(number=i, data=data)
+                        for i, data in enumerate(reply.images, 1)
+                    ],
                     about=row.id,
                 )
                 if reply.ticket:

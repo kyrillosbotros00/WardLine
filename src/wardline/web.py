@@ -122,6 +122,8 @@ async def gate(request, call_next):
                 return templates.TemplateResponse(
                     request, "signed_out.html", status_code=401
                 )
+            if re.fullmatch(r"/chat/messages/[^/]+/images/[^/]+", path):
+                return logout(request)
             if path.startswith("/chat/"):
                 return Response(status_code=401)
             return logout(request)
@@ -200,7 +202,7 @@ def create_app(folder: Path, wardbook: WardBook, agents: Agents, lifetime=12 * 3
         response.headers["X-Frame-Options"] = "SAMEORIGIN" if chat else "DENY"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'none'; img-src blob:; style-src 'self'; script-src 'self'; "
+            "default-src 'none'; img-src 'self' blob:; style-src 'self'; script-src 'self'; "
             "form-action 'self'; frame-src 'self'; connect-src 'self'; "
             f"frame-ancestors {ancestors}; base-uri 'none'"
         )
@@ -404,6 +406,18 @@ async def message_fields(request):
         return fields, await image.read() if image else None
     finally:
         await form.close()
+
+
+@pages.get("/chat/messages/{message_id}/images/{number}")
+def reply_image(request: Request, message_id: str, number: str):
+    """Open one full-size support image, even after the chat ends."""
+    if not re.fullmatch(r"[1-9]|10", number):
+        raise NotFound
+    data = request.app.state.chats.image(
+        request.state.person.id, message_id, int(number)
+    )
+    mime = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+    return Response(data, media_type=mime)
 
 
 @pages.post("/chat/messages")
