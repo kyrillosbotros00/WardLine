@@ -6,3 +6,5 @@
 !src/wardline/templates/*.html
 !src/wardline/static/*.css
 !src/wardline/static/*.js
+!src/wardline/practice-1.png
+!src/wardline/practice-2.png
