@@ -104,6 +104,14 @@ function delivered(turn) {
   return turn.row ? !turn.row.isConnected : document.getElementById('m-' + turn.id);
 }
 
+let followReplies = true;
+log.onscroll = () => {
+  followReplies = log.scrollHeight - log.scrollTop - log.clientHeight <= 1;
+};
+log.addEventListener('load', () => {
+  if (followReplies) log.scrollTop = log.scrollHeight;
+}, true);
+
 function refresh() {
   if (warningRow && !warningRow.isConnected) error.hidden = true;
   for (const time of log.querySelectorAll('time:empty')) {
@@ -128,6 +136,7 @@ function refresh() {
   for (const button of log.querySelectorAll('[value=again], [value=ticket]')) {
     button.disabled = send.disabled || button.closest('.asks').hasAttribute('aria-busy');
   }
+  followReplies = true;
   log.scrollTop = log.scrollHeight;
 }
 

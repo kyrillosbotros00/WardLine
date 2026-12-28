@@ -10,6 +10,12 @@
       {% if message.screenshot %}<small class="shot">Screenshot sent, not saved</small>{% endif %}
       <small><time datetime="{{ message.created.isoformat() }}Z"></time></small>
     {% endif %}
+    {% for image in message.images %}
+      {% set url = "/chat/messages/" ~ message.id ~ "/images/" ~ image.number %}
+      <a href="{{ url }}" target="_blank" rel="noopener">
+        <img src="{{ url }}" alt="Image {{ loop.index }} of {{ loop.length }} from support, opens in a new tab">
+      </a>
+    {% endfor %}
     {% if message.sources %}
       <ul>
         {% for source in message.sources %}
