@@ -129,6 +129,25 @@ async def test_live_pair(page, replies, database, caplog):
         assert private not in caplog.text
 
 
+async def test_repeated_picture_prompt(page, replies):
+    """Keep both pairs distinct for repeated maximum-length Arabic prompts."""
+    frame = await enter(page, "RIS")
+    await ask(frame, "")
+    await expect(frame.locator(".me")).to_have_count(0)
+    prompt = "أرني صورة café ".ljust(9993, "é") + "PICTURE"
+    for count in (1, 2):
+        await ask(frame, prompt)
+        await expect(frame.locator(".them")).to_have_count(count)
+        answer = frame.locator(".them").last
+        await expect(answer.locator("p")).to_contain_text("رد تجريبي")
+        for i in range(2):
+            await expect(answer.locator("img").nth(i)).to_have_js_property(
+                "naturalWidth", 800
+            )
+    links = await frame.locator(".them a").evaluate_all("links => links.map(a => a.href)")
+    assert len(set(links)) == 4
+
+
 async def test_keyboard(page, replies):
     """Tab to both images, see focus and open each with Enter."""
     frame = await enter(page)
@@ -221,6 +240,11 @@ async def test_counts(page, custom):
             await expect(frame.locator(".them").last.locator("a")).to_have_count(
                 count or 0
             )
+            for number in range(1, (count or 0) + 1):
+                label = f"Image {number} of {count} from support, opens in a new tab"
+                image = frame.get_by_role("img", name=label)
+                await expect(image).to_have_js_property("naturalWidth", 1)
+                assert (await image.get_attribute("src")).endswith(f"/images/{number}")
 
 
 async def test_invalid_batches(page, custom, app):
