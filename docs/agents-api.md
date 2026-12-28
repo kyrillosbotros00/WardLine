@@ -57,7 +57,7 @@ Two more fields. At least one of them is filled.
 | `text` | What the person wrote, up to 10,000 characters. Empty if they sent only a screenshot |
 | `screenshot` | One PNG or JPEG file, up to 10 MB. Missing if there is none. It is always named `screenshot.png` or `screenshot.jpg`, because the original name can contain a patient's name |
 
-**The reply** is 200 with these four parts, always all four:
+**The reply** is 200 with these four parts, always all four, and `images` if there is something to show:
 
 | Part | What it is |
 |---|---|
@@ -65,6 +65,7 @@ Two more fields. At least one of them is filled.
 | `text` | What the person reads. Plain text with line breaks, never empty. Markdown would show as typed |
 | `sources` | For an answer, at least one manual page, each with `manual`, `section` and `page`. Otherwise an empty list |
 | `ticket` | For a ticket, its number in WardBook, 8 digits. Otherwise `null` |
+| `images` | Optional, with any kind. A list of up to 10 images in the order to show them. Each is one PNG or JPEG, up to 10 MB, as standard Base64 text without line breaks and without a `data:` prefix. Without images, leave the part out or send an empty list |
 
 | Kind | When the agents send it | What the live chat does |
 |---|---|---|
@@ -83,6 +84,8 @@ An answer on its way back. This is the data itself, not program code:
   "ticket": null
 }
 ```
+
+With images, one more part follows: `"images": ["iVBORw0KGgo...", "/9j/4AAQ..."]`. The chat shows them under the text and keeps them with the message, so they are still there after a reload. More than 10 images, or one that isn't a PNG or JPEG, is larger than 10 MB or isn't valid Base64, make the whole reply invalid, and the person sees "No reply".
 
 ## 4. Rate an answer: `POST /ratings`
 
@@ -116,7 +119,7 @@ Two more fields, `helped` and `ticket`, each "yes" or "no". The `message_id` is 
 2. **One ticket per chat.** The `chat_id` is the ticket's `EscalationKey__c`, so WardBook itself refuses a second one. Once a chat has a ticket, every new message in it gets that ticket again. This happens when a reply was lost on the way.
 3. **The agents remember the conversation.** WardLine sends only the new message, and one at a time for each chat. After 120 seconds without a reply the person can write again, so a new message can arrive while the old one is still being worked on.
 4. **Whole, checked replies.** A reply comes complete, not word by word, after the safety checks and in the person's language. A ticket's text names the product team.
-5. **Patient data.** Text and screenshot arrive as the person sent them. The agents mask them before anything goes to a cloud model, and drop the screenshot once it has been read.
+5. **Patient data.** Text and screenshot arrive as the person sent them. The agents mask them before anything goes to a cloud model, and drop the screenshot once it has been read. Images in a reply come from the manuals. They are never the person's own screenshot, also not a cropped or masked one, because WardLine saves the images that the agents send.
 6. **Which version counts.** The one in the call, because that is what the person has on screen. If it is empty, WardBook's. If WardBook has none either, the agents ask. If the two differ, the ticket names both, so your staff can correct WardBook. To try this, stay signed in to the chat and change the version in WardBook.
 7. **The version stays out of the chat.** Sources name the manual without it ("PACS manual"), and an answer mentions a version only when the person asks about one.
 
@@ -133,6 +136,7 @@ The live chat project contains a test for any agents. It sends the calls below t
 | The same message twice at the same moment | The same reply both times |
 | A question in Arabic | A reply with Arabic letters |
 | A picture without text | A reply with all four parts |
+| Every call above and below | If the reply has images, there are at most 10, and each is a PNG or JPEG in Base64, up to 10 MB |
 | A question without a version | A reply with all four parts |
 | A rating with "yes" | 204, without any text |
 | "Open ticket" twice for the same answer | A ticket with the same number both times. WardBook knows this number |

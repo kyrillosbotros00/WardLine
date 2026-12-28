@@ -27,7 +27,7 @@ In `.env`, paste the token after `WARDBOOK_TOKEN=` and enter a new random secret
 
 Run `docker compose up --build -d`. [Sign up](http://localhost:8002/sign-up) for Nile Crest Hospital, Cairo, PACS. Open **Live chat** under your name.
 
-Try `unclear` for a question, `weather` for a refusal, `limit` or `busy` for a retry, or `problem` for demo ticket **00001001**. Other messages get a practice answer.
+Try `picture` for two images, `unclear` for a question, `weather` for a refusal, `limit` or `busy` for a retry, or `problem` for demo ticket **00001001**. Other messages get a practice answer.
 
 ## Tests
 

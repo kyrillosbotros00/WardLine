@@ -3,6 +3,8 @@
 import asyncio
 import re
 import secrets
+from base64 import b64encode
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -20,10 +22,9 @@ from fastapi.routing import APIRoute
 from fastapi.security import HTTPBearer
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from wardline.agents_link import Reply
+from wardline.agents_link import MAX_IMAGE, Reply
 
 _bearer = HTTPBearer()
-_MAX_IMAGE = 10 * 1024 * 1024
 _ANSWER = "Practice reply. The real agents will answer from your manual.\n1. First step.\n2. Second step."
 _ARABIC = "رد تجريبي. سيجيب المساعد الحقيقي من دليل الاستخدام.\n1. الخطوة الأولى.\n2. الخطوة الثانية."
 _ERRORS = {
@@ -82,6 +83,14 @@ def _answer(product: str, text: str) -> Reply:
     return Reply(
         kind="answer",
         ticket=None,
+        images=[
+            b64encode(
+                Path(__file__).with_name(f"practice-{i}.png").read_bytes()
+            ).decode()
+            for i in (1, 2)
+        ]
+        if "picture" in text.casefold()
+        else [],
         text=_ARABIC if re.search("[ء-ي]", text) else _ANSWER,
         sources=[
             {
@@ -219,7 +228,7 @@ def create_app(secret: str, delay: float = 1) -> FastAPI:
         if screenshot is not None:
             if (
                 screenshot.content_type not in ("image/png", "image/jpeg")
-                or not 0 < screenshot.size <= _MAX_IMAGE
+                or not 0 < screenshot.size <= MAX_IMAGE
             ):
                 raise HTTPException(422)
             await screenshot.close()

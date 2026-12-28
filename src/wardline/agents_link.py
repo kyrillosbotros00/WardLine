@@ -3,10 +3,19 @@
 import asyncio
 import logging
 import re
+from base64 import b64decode, b64encode
 from typing import Annotated, Literal, Self, TypedDict
 
 import httpx2
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    PositiveInt,
+    model_validator,
+)
 
 from wardline.models import Person
 
@@ -14,6 +23,29 @@ from wardline.models import Person
 logging.getLogger("httpcore2.http11").addFilter(lambda record: False)
 
 NonBlank = Annotated[str, Field(pattern=re.compile(r"\S"))]
+
+
+MAX_IMAGE = 10 * 1024**2
+IMAGE_HEADERS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+
+
+def _decode_image(value: str) -> bytes:
+    """Accept only a standard Base64 PNG or JPEG within the decoded limit."""
+    if not isinstance(value, str):
+        raise ValueError("Expected Base64 text")  # noqa: TRY004 - Pydantic validation error
+    image = b64decode(value, validate=True)
+    if len(image) > MAX_IMAGE or not image.startswith(IMAGE_HEADERS):
+        raise ValueError("Invalid image")
+    return image
+
+
+ReplyImage = Annotated[
+    bytes,
+    BeforeValidator(_decode_image, json_schema_input_type=str),
+    PlainSerializer(
+        lambda image: b64encode(image).decode(), return_type=str, when_used="json"
+    ),
+]
 
 
 class Source(TypedDict):
@@ -32,6 +64,8 @@ class Reply(BaseModel):
     text: NonBlank
     sources: list[Source]
     ticket: Annotated[str, Field(pattern="^[0-9]{8}$")] | None
+
+    images: list[ReplyImage] = Field(default_factory=list, max_length=10)
 
     @model_validator(mode="after")
     def check_parts(self) -> Self:

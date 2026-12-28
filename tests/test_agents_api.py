@@ -49,11 +49,18 @@ async def api(request):
 
 
 def reply(response):
-    """Check all four parts and their relationship to the reply kind."""
+    """Check optional images, the four required parts and their relationship to the reply kind."""
     assert response.status_code == 200
     data = _JSON.validate_json(response.content)
     assert isinstance(data, dict)
-    assert set(data) == {"kind", "text", "sources", "ticket"}
+    assert set(data) - {"images"} == {"kind", "text", "sources", "ticket"}
+    images = data.get("images", [])
+    assert isinstance(images, list) and len(images) <= 10
+    for encoded in images:
+        assert isinstance(encoded, str)
+        image = b64decode(encoded, validate=True)
+        assert len(image) <= 10 * 1024**2
+        assert image.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff"))
     assert data["kind"] in ("answer", "question", "ticket", "refusal")
     assert isinstance(data["text"], str) and data["text"].strip()
     if data["kind"] == "answer":
